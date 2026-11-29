@@ -11,6 +11,40 @@
   background: rgba(var(--v-theme-primary), 0.26);
 }
 
+/* 链接用主题色并保留下划线，避免与正文颜色混在一起看不出可点 */
+.editor-mount.ProseMirror a {
+  color: rgb(var(--v-theme-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* 提及是行内原子，背景与内边距必须随文本流排布；box-decoration-break 防止跨行时两端圆角丢失 */
+.editor-mount.ProseMirror .md-mention {
+  display: inline;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+  font-size: 0.95em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.editor-mount.ProseMirror .md-mention-tag {
+  color: var(--md-mention-color, rgb(var(--v-theme-primary)));
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.editor-mount.ProseMirror .md-mention-note {
+  background: rgba(var(--v-theme-secondary), 0.16);
+  color: rgb(var(--v-theme-secondary));
+}
+
 /* 每行一个圆角块，坐标是编辑器布局像素，随 .canvas 的 zoom 一起缩放 */
 .text-selection-highlight {
   position: absolute;

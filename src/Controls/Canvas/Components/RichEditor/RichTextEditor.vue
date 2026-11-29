@@ -82,6 +82,8 @@
             :selected-font-size="selectionFontSize"
             :text-color="selectionTextColor"
             :highlight-color="selectionHighlightColor"
+            :link-href="selectionLinkHref"
+            :text-align="selectionTextAlign"
             @menu-open="onToolbarMenuOpen"
             @toggle-bold="toggleSelectionBold"
             @toggle-italic="toggleSelectionItalic"
@@ -91,6 +93,9 @@
             @remove-font-size="removeSelectionFontSize"
             @apply-text-color="applySelectionTextColor"
             @apply-highlight="applySelectionHighlight"
+            @apply-link="applySelectionLink"
+            @remove-link="removeSelectionLink"
+            @apply-text-align="applySelectionTextAlign"
             @copy-text="copySelectedText"
             @paste-text="pastePlainText"
           />
@@ -121,6 +126,7 @@
         </div>
         <blockHandle :editor="editor" :read-only="readOnly" />
         <SlashMenu v-if="!readOnly" :commands="editor.commands" />
+        <MentionMenu v-if="!readOnly" :commands="editor.commands" />
         <!-- .vdr 的 transform 祖先会使 fixed 基准偏移，所以 Teleport 到 body -->
         <Teleport to="body">
           <RowDropIndicator :editor="editor" />
@@ -199,62 +205,68 @@
   </MdrCanvasComponentBase>
 </template>
 <script lang="ts">
-import type { RichTextConfig } from '../../Registry/canvasComponents.ts';
+import type { RichTextConfig } from "../../Registry/canvasComponents.ts";
 
-export { RICH_TEXT_CONSTRAINTS as resizeConstraints } from '../../Registry/componentConstraints.ts';
+export { RICH_TEXT_CONSTRAINTS as resizeConstraints } from "../../Registry/componentConstraints.ts";
 
-export const RICH_TEXT_LABEL = '富文本';
+export const RICH_TEXT_LABEL = "富文本";
 
 // 高度由内容驱动时联结不得改它的高度
 export const isHeightChangable = (config: RichTextConfig): boolean => config.autoHeight !== true;
 </script>
 <script setup lang="ts">
-import 'prosekit/basic/style.css';
-import 'prosekit/basic/typography.css';
-import 'prosekit/pm/view/style/prosemirror.css';
-import './selectionStyles.css';
+import "prosekit/basic/style.css";
+import "prosekit/basic/typography.css";
+import "prosekit/pm/view/style/prosemirror.css";
+import "./selectionStyles.css";
 
-import blockHandle from './extensions/block-handle.vue';
-import SlashMenu from './extensions/SlashMenu.vue';
-import RowDropIndicator from './extensions/RowDropIndicator.vue';
-import { ref, shallowRef, onMounted, onUnmounted, computed, reactive, watch, nextTick } from 'vue';
-import { ProseKit, useDocChange } from '@prosekit/vue';
-import { mdiNoteText } from '@mdi/js';
-import { isTauri } from '@tauri-apps/api/core';
-import { error as logError } from '@tauri-apps/plugin-log';
+import blockHandle from "./extensions/block-handle.vue";
+import SlashMenu from "./extensions/SlashMenu.vue";
+import MentionMenu from "./extensions/MentionMenu.vue";
+import RowDropIndicator from "./extensions/RowDropIndicator.vue";
+import { ref, shallowRef, onMounted, onUnmounted, computed, reactive, watch, nextTick } from "vue";
+import { ProseKit, useDocChange } from "@prosekit/vue";
+import { mdiNoteText } from "@mdi/js";
+import { isTauri } from "@tauri-apps/api/core";
+import { error as logError } from "@tauri-apps/plugin-log";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { useRouter } from "vue-router";
 
-import { defineExtension } from './extension.ts';
-import { createEditor, NodeJSON } from '@prosekit/core';
-import { useTextSelectionHighlight } from './extensions/useTextSelectionHighlight.ts';
-import { TextSelection } from 'prosekit/pm/state';
-import { isFontSizeOption, type FontSizeOption } from './extensions/font-size.ts';
+import { defineExtension } from "./extension.ts";
+import { createEditor, NodeJSON } from "@prosekit/core";
+import { useTextSelectionHighlight } from "./extensions/useTextSelectionHighlight.ts";
+import { TextSelection } from "prosekit/pm/state";
+import { isFontSizeOption, type FontSizeOption } from "./extensions/font-size.ts";
 import {
   layoutToCanvasCss,
   layoutToViewportSize,
   layoutToViewportX,
   layoutToViewportY,
   viewportToLayout,
-} from './extensions/blockHandleUtils.ts';
-import MdrCanvasComponentBase from '../../Core/MdrCanvasComponentBase.vue';
-import { Z_LAYER } from '../../Core/zIndex.ts';
-import { getErrorMessage } from '../../../../utils/getErrorMessage.ts';
-import FormatModePicker from './FormatModePicker.vue';
-import FormatDetailPicker from './FormatDetailPicker.vue';
-import TextSelectionToolbar from './TextSelectionToolbar.vue';
+} from "./extensions/blockHandleUtils.ts";
+import MdrCanvasComponentBase from "../../Core/MdrCanvasComponentBase.vue";
+import { Z_LAYER } from "../../Core/zIndex.ts";
+import { getErrorMessage } from "../../../../utils/getErrorMessage.ts";
+import { noteFileLocationOf, type NoteFileContext } from "../../../../fileOperations/types.ts";
+import { useOpenNote } from "../../../../utils/useOpenNote.ts";
+import FormatModePicker from "./FormatModePicker.vue";
+import FormatDetailPicker from "./FormatDetailPicker.vue";
+import TextSelectionToolbar from "./TextSelectionToolbar.vue";
 import {
   FONT_SIZE_DETAILS,
   FORMAT_MODES,
   HEADING_DETAILS,
+  TEXT_ALIGN_DETAILS,
   colorDetailsOf,
   isHeadingCancelIndex,
-} from './formatModes.ts';
-import type { FormatModeId } from './formatModes.ts';
-import type { MdrCanvasComponentContentProps } from '../../Core/MdrCanvasComponentBase.types.ts';
-import type { WidgetConfig } from '../../Registry/canvasComponents.ts';
+} from "./formatModes.ts";
+import type { FormatModeId, TextAlignValue } from "./formatModes.ts";
+import type { MdrCanvasComponentContentProps } from "../../Core/MdrCanvasComponentBase.types.ts";
+import type { WidgetConfig } from "../../Registry/canvasComponents.ts";
 import type {
   BlockCanvasController,
   BlockComponentController,
-} from '../../Core/canvasComponentControllers.ts';
+} from "../../Core/canvasComponentControllers.ts";
 
 const props = defineProps<
   MdrCanvasComponentContentProps<WidgetConfig> & {
@@ -263,6 +275,8 @@ const props = defineProps<
   }
 >();
 
+const router = useRouter();
+const openNote = useOpenNote();
 const readOnly = computed(() => props.base.readOnly === true);
 const richTextConfig = computed(() => props.config as RichTextConfig);
 const autoHeight = computed(() => richTextConfig.value.autoHeight === true);
@@ -293,7 +307,7 @@ const isTouchSelectionRangePreferred = ref(false);
 const isTouchSelectionHandlesVisible = ref(false);
 // 手指按下即关原生选区，避免浏览器自己起一套原生选区与自绘手柄打架；直接改目标元素内联样式，避免类选择器重算整棵编辑器子树
 const isTouchPointerOnEditor = ref(false);
-const TOUCH_SELECTING_STYLE = { userSelect: 'none', webkitUserSelect: 'none' } as const;
+const TOUCH_SELECTING_STYLE = { userSelect: "none", webkitUserSelect: "none" } as const;
 type TouchSelectionHandlePoint = { left: number; top: number };
 const touchSelectionHandles = ref<{
   from: TouchSelectionHandlePoint;
@@ -318,7 +332,7 @@ let handleDragFrame = 0;
 const isPointerOverTextSelectionToolbar = ref(false);
 const toolbarPosition = ref({ left: 0, top: 0 });
 const toolbarPointer = { x: Number.NaN, y: Number.NaN };
-const clipboardNotice = ref('');
+const clipboardNotice = ref("");
 const clipboardNoticeVisible = ref(false);
 let toolbarHideTimer = 0;
 const { rects: textSelectionRects, refresh: refreshSelectionHighlight } = useTextSelectionHighlight(
@@ -340,6 +354,7 @@ const scrollMetrics = reactive({
   hasHorizontal: false,
 });
 let editorMounted = false;
+let editorDom: HTMLElement | null = null;
 let toolbarLayoutFrame = 0;
 
 const refreshTouchSelectionHandles = () => {
@@ -354,7 +369,7 @@ const refreshTouchSelectionHandles = () => {
     isTouchSelectionHandlesVisible.value = false;
     return;
   }
-  const canvas = view.dom.closest<HTMLElement>('.canvas');
+  const canvas = view.dom.closest<HTMLElement>(".canvas");
   if (!canvas) return;
   const canvasRect = canvas.getBoundingClientRect();
   const from = view.coordsAtPos(selection.from);
@@ -399,7 +414,7 @@ const syncReadOnly = (readOnly: boolean) => {
   if (!editorMounted) return;
   editor.view.setProps({ editable: () => !readOnly });
   wrapperRef.value?.dispatchEvent(
-    new CustomEvent('Mindrizzle:rich-text-read-only', { detail: readOnly }),
+    new CustomEvent("Mindrizzle:rich-text-read-only", { detail: readOnly }),
   );
 };
 
@@ -439,18 +454,18 @@ const thumbGeometry = (viewport: number, content: number) => {
 
 const verticalThumbStyle = computed(() => ({
   height: `${thumbGeometry(scrollMetrics.clientHeight, scrollMetrics.scrollHeight).thumb}px`,
-  transform: `translateY(${getThumbOffset('vertical')}px)`,
+  transform: `translateY(${getThumbOffset("vertical")}px)`,
 }));
 
 const horizontalThumbStyle = computed(() => ({
   width: `${thumbGeometry(scrollMetrics.clientWidth, scrollMetrics.scrollWidth).thumb}px`,
-  transform: `translateX(${getThumbOffset('horizontal')}px)`,
+  transform: `translateX(${getThumbOffset("horizontal")}px)`,
 }));
 
-const getThumbOffset = (axis: 'vertical' | 'horizontal') => {
-  const viewport = axis === 'vertical' ? scrollMetrics.clientHeight : scrollMetrics.clientWidth;
-  const content = axis === 'vertical' ? scrollMetrics.scrollHeight : scrollMetrics.scrollWidth;
-  const current = axis === 'vertical' ? scrollMetrics.scrollTop : scrollMetrics.scrollLeft;
+const getThumbOffset = (axis: "vertical" | "horizontal") => {
+  const viewport = axis === "vertical" ? scrollMetrics.clientHeight : scrollMetrics.clientWidth;
+  const content = axis === "vertical" ? scrollMetrics.scrollHeight : scrollMetrics.scrollWidth;
+  const current = axis === "vertical" ? scrollMetrics.scrollTop : scrollMetrics.scrollLeft;
   const { travel, maxScroll } = thumbGeometry(viewport, content);
   return (current / maxScroll) * travel;
 };
@@ -474,64 +489,64 @@ const scrollHorizontal = (event: WheelEvent) => {
 };
 
 const startVerticalScrollbar = (event: PointerEvent) => {
-  if ((event.target as HTMLElement).classList.contains('custom-scrollbar-thumb')) return;
+  if ((event.target as HTMLElement).classList.contains("custom-scrollbar-thumb")) return;
   const scroll = scrollRef.value;
   if (!scroll) return;
   const track = event.currentTarget as HTMLElement;
   // BCR 与 thumb 偏移是布局坐标、event.clientY 是视觉坐标，所以统一换算到视觉空间再比
   const thumbEnd =
     layoutToViewportY(track, track.getBoundingClientRect().top) +
-    layoutToViewportSize(track, getThumbOffset('vertical'));
+    layoutToViewportSize(track, getThumbOffset("vertical"));
   scroll.scrollTop += (event.clientY < thumbEnd ? -1 : 1) * scroll.clientHeight;
 };
 
 const startHorizontalScrollbar = (event: PointerEvent) => {
-  if ((event.target as HTMLElement).classList.contains('custom-scrollbar-thumb')) return;
+  if ((event.target as HTMLElement).classList.contains("custom-scrollbar-thumb")) return;
   const scroll = scrollRef.value;
   if (!scroll) return;
   const track = event.currentTarget as HTMLElement;
   const thumbEnd =
     layoutToViewportX(track, track.getBoundingClientRect().left) +
-    layoutToViewportSize(track, getThumbOffset('horizontal'));
+    layoutToViewportSize(track, getThumbOffset("horizontal"));
   scroll.scrollLeft += (event.clientX < thumbEnd ? -1 : 1) * scroll.clientWidth;
 };
 
 let scrollbarDrag: {
-  axis: 'vertical' | 'horizontal';
+  axis: "vertical" | "horizontal";
   start: number;
   scroll: number;
 } | null = null;
-const startVerticalThumb = (event: PointerEvent) => startScrollbarDrag('vertical', event);
-const startHorizontalThumb = (event: PointerEvent) => startScrollbarDrag('horizontal', event);
+const startVerticalThumb = (event: PointerEvent) => startScrollbarDrag("vertical", event);
+const startHorizontalThumb = (event: PointerEvent) => startScrollbarDrag("horizontal", event);
 // 块内事件需块 uuid，逐层上溯到 wrapper 的 data-uuid
 const blockUuid = (): string | null => {
   let el: HTMLElement | null = wrapperRef.value ?? null;
-  while (el && !el.classList.contains('drag-wrapper')) el = el.parentElement;
-  return el?.getAttribute('data-uuid') ?? null;
+  while (el && !el.classList.contains("drag-wrapper")) el = el.parentElement;
+  return el?.getAttribute("data-uuid") ?? null;
 };
 // 拖拽滚动条时指针会滑出块行、原生 hover 扩展反复清/置 hover 致 popup 与滚动条闪烁，所以通知本块收起 popup
 const notifyScrollbarDrag = (active: boolean) => {
   const uuid = blockUuid();
   if (uuid)
     window.dispatchEvent(
-      new CustomEvent('Mindrizzle:scrollbar-drag', {
+      new CustomEvent("Mindrizzle:scrollbar-drag", {
         detail: { active, uuid },
       }),
     );
 };
 
-const startScrollbarDrag = (axis: 'vertical' | 'horizontal', event: PointerEvent) => {
+const startScrollbarDrag = (axis: "vertical" | "horizontal", event: PointerEvent) => {
   const scroll = scrollRef.value;
   if (!scroll) return;
   // scroll 事件异步、scrollMetrics 可能滞后，所以基准取实时 scrollTop/scrollLeft
   scrollbarDrag = {
     axis,
-    start: axis === 'vertical' ? event.clientY : event.clientX,
-    scroll: axis === 'vertical' ? scroll.scrollTop : scroll.scrollLeft,
+    start: axis === "vertical" ? event.clientY : event.clientX,
+    scroll: axis === "vertical" ? scroll.scrollTop : scroll.scrollLeft,
   };
   // hover 自解析会 stopPropagation，所以用捕获阶段
-  window.addEventListener('pointermove', moveScrollbarDrag, true);
-  window.addEventListener('pointerup', stopScrollbarDrag, { once: true });
+  window.addEventListener("pointermove", moveScrollbarDrag, true);
+  window.addEventListener("pointerup", stopScrollbarDrag, { once: true });
   notifyScrollbarDrag(true);
   event.preventDefault();
 };
@@ -539,7 +554,7 @@ const moveScrollbarDrag = (event: PointerEvent) => {
   const session = scrollbarDrag;
   const scroll = scrollRef.value;
   if (!session || !scroll) return;
-  const vertical = session.axis === 'vertical';
+  const vertical = session.axis === "vertical";
   const viewport = vertical ? scroll.clientHeight : scroll.clientWidth;
   const content = vertical ? scroll.scrollHeight : scroll.scrollWidth;
   const { travel, maxScroll } = thumbGeometry(viewport, content);
@@ -555,7 +570,7 @@ const moveScrollbarDrag = (event: PointerEvent) => {
 const stopScrollbarDrag = () => {
   if (scrollbarDrag) notifyScrollbarDrag(false);
   scrollbarDrag = null;
-  window.removeEventListener('pointermove', moveScrollbarDrag, true);
+  window.removeEventListener("pointermove", moveScrollbarDrag, true);
 };
 
 // posAtCoords/coordsAtPos 混用 BCR 与鼠标坐标、zoom 下必然偏移，所以改用 posAtDOM（只做 DOM↔文档映射）
@@ -593,13 +608,13 @@ type TouchWordSegment = { index: number; segment: string; isWordLike?: boolean }
 type TouchWordSegmenter = { segment: (text: string) => Iterable<TouchWordSegment> };
 type TouchWordSegmenterConstructor = new (
   locales?: string | string[],
-  options?: { granularity: 'word' },
+  options?: { granularity: "word" },
 ) => TouchWordSegmenter;
 const touchWordSegmenterConstructor = (
   Intl as typeof Intl & { Segmenter?: TouchWordSegmenterConstructor }
 ).Segmenter;
 const touchWordSegmenter = touchWordSegmenterConstructor
-  ? new touchWordSegmenterConstructor(undefined, { granularity: 'word' })
+  ? new touchWordSegmenterConstructor(undefined, { granularity: "word" })
   : null;
 
 const wordSegmentsOf = (text: string): TouchWordSegment[] => {
@@ -618,7 +633,7 @@ const wordSegmentsOf = (text: string): TouchWordSegment[] => {
 const wordRangeAtPosition = (position: number): TouchWordRange | null => {
   const resolved = editor.view.state.doc.resolve(position);
   if (!resolved.parent.isTextblock) return null;
-  const text = resolved.parent.textBetween(0, resolved.parent.content.size, '', '\uFFFC');
+  const text = resolved.parent.textBetween(0, resolved.parent.content.size, "", "\uFFFC");
   const words = wordSegmentsOf(text);
   if (!words.length) return null;
   const offset = resolved.parentOffset;
@@ -660,15 +675,15 @@ const textPositionAtPoint = (
   const x = Math.min(Math.max(clientX, left), right);
   const y = Math.min(Math.max(clientY, top), bottom);
   const selectionHandle = allowHandleHit
-    ? document.elementFromPoint(x, y)?.closest<HTMLElement>('.text-selection-handle')
+    ? document.elementFromPoint(x, y)?.closest<HTMLElement>(".text-selection-handle")
     : null;
   const previousPointerEvents = selectionHandle?.style.pointerEvents;
-  if (selectionHandle) selectionHandle.style.pointerEvents = 'none';
+  if (selectionHandle) selectionHandle.style.pointerEvents = "none";
   try {
     const hit = document.elementFromPoint(x, y);
     if (!hit || !view.dom.contains(hit)) return null;
     // 嵌入组件是原生控件，光标/手柄不可落在它内部，否则选词会跳到相邻文本
-    if (hit.closest('[data-node-view-root]')) return null;
+    if (hit.closest("[data-node-view-root]")) return null;
     const caret = document.caretPositionFromPoint?.(x, y);
     if (caret && view.dom.contains(caret.offsetNode)) {
       return view.posAtDOM(caret.offsetNode, caret.offset);
@@ -745,7 +760,7 @@ const showTouchSelectionToolbar = (clientX: number, clientY: number) => {
   isTouchSelectionHandlesVisible.value = true;
   touchSelectionFingerDrag = null;
   refreshTextSelection();
-  updateTextSelectionToolbar(new MouseEvent('mouseup', { clientX, clientY }), true);
+  updateTextSelectionToolbar(new MouseEvent("mouseup", { clientX, clientY }), true);
 };
 
 // 点在选区内应保留选区（原生行为），点在外侧才折叠到光标
@@ -805,9 +820,9 @@ const touchSelectionHandleStyle = (point: TouchSelectionHandlePoint): Record<str
     top: `${point.top}px`,
     width: `${cssLength(TOUCH_SELECTION_HANDLE_TARGET_SIZE)}px`,
     height: `${cssLength(TOUCH_SELECTION_HANDLE_TARGET_SIZE)}px`,
-    '--touch-handle-stem-length': `${cssLength(TOUCH_SELECTION_HANDLE_STEM_LENGTH)}px`,
-    '--touch-handle-knob-size': `${cssLength(TOUCH_SELECTION_HANDLE_KNOB_SIZE)}px`,
-    '--touch-handle-stem-width': `${cssLength(TOUCH_SELECTION_HANDLE_STEM_WIDTH)}px`,
+    "--touch-handle-stem-length": `${cssLength(TOUCH_SELECTION_HANDLE_STEM_LENGTH)}px`,
+    "--touch-handle-knob-size": `${cssLength(TOUCH_SELECTION_HANDLE_KNOB_SIZE)}px`,
+    "--touch-handle-stem-width": `${cssLength(TOUCH_SELECTION_HANDLE_STEM_WIDTH)}px`,
   };
 };
 
@@ -821,15 +836,15 @@ const updateTouchSelectionHead = (fixedPosition: number, clientX: number, client
   refreshTextSelection();
 };
 
-const startTouchSelectionHandleDrag = (edge: 'from' | 'to', event: PointerEvent) => {
-  if (event.pointerType !== 'touch' || !editorMounted) return;
+const startTouchSelectionHandleDrag = (edge: "from" | "to", event: PointerEvent) => {
+  if (event.pointerType !== "touch" || !editorMounted) return;
   const selection = editor.view.state.selection;
   if (!(selection instanceof TextSelection) || selection.empty) return;
   cachedScrollRect = null;
   touchSelectionFingerDrag = null;
   touchSelectionHandleDrag = {
     pointerId: event.pointerId,
-    fixedPosition: edge === 'from' ? selection.to : selection.from,
+    fixedPosition: edge === "from" ? selection.to : selection.from,
     clientX: event.clientX,
     clientY: event.clientY,
   };
@@ -941,7 +956,7 @@ const endTouchTextSelection = (clientX: number, clientY: number, showToolbar = t
   if (!editorMounted) return;
   refreshTextSelection();
   if (showToolbar) {
-    updateTextSelectionToolbar(new MouseEvent('mouseup', { clientX, clientY }), true);
+    updateTextSelectionToolbar(new MouseEvent("mouseup", { clientX, clientY }), true);
   } else {
     isTouchSelectionRangePreferred.value = false;
     isTouchSelectionHandlesVisible.value = false;
@@ -979,12 +994,12 @@ const isSelectionMarkActive = (markName: string): boolean => {
   const mark = schema.marks[markName];
   return !selection.empty && !!mark && doc.rangeHasMark(selection.from, selection.to, mark);
 };
-const isBoldActive = computed(() => isSelectionMarkActive('bold'));
-const isItalicActive = computed(() => isSelectionMarkActive('italic'));
-const isUnderlineActive = computed(() => isSelectionMarkActive('underline'));
+const isBoldActive = computed(() => isSelectionMarkActive("bold"));
+const isItalicActive = computed(() => isSelectionMarkActive("italic"));
+const isUnderlineActive = computed(() => isSelectionMarkActive("underline"));
 const selectionHeadingLevel = computed(() => {
   const parent = selectionToolbarState.value.selection.$from.parent;
-  return parent.type.name === 'heading' && typeof parent.attrs.level === 'number'
+  return parent.type.name === "heading" && typeof parent.attrs.level === "number"
     ? parent.attrs.level
     : null;
 });
@@ -1013,31 +1028,51 @@ const selectionColorOf = (markName: string): string | null => {
   doc.nodesBetween(selection.from, selection.to, (node) => {
     if (!node.isText) return;
     const mark = node.marks.find((item) => item.type === markType);
-    const currentColor = typeof mark?.attrs.color === 'string' ? mark.attrs.color : null;
+    const currentColor = typeof mark?.attrs.color === "string" ? mark.attrs.color : null;
     if (color === undefined) color = currentColor;
     else if (color !== currentColor) isMixed = true;
   });
   return isMixed || color == null ? null : color;
 };
-const selectionTextColor = computed(() => selectionColorOf('textColor') ?? customColors.textColor);
+const selectionTextColor = computed(() => selectionColorOf("textColor") ?? customColors.textColor);
 const selectionHighlightColor = computed(
-  () => selectionColorOf('backgroundColor') ?? customColors.highlight,
+  () => selectionColorOf("backgroundColor") ?? customColors.highlight,
 );
+const selectionLinkHref = computed(() => {
+  const { doc, schema, selection } = selectionToolbarState.value;
+  const markType = schema.marks.link;
+  if (selection.empty || !markType) return "";
+  let href: string | undefined;
+  let isMixed = false;
+  doc.nodesBetween(selection.from, selection.to, (node) => {
+    if (!node.isText) return;
+    const mark = node.marks.find((item) => item.type === markType);
+    const currentHref = typeof mark?.attrs.href === "string" ? mark.attrs.href : "";
+    if (href === undefined) href = currentHref;
+    else if (href !== currentHref) isMixed = true;
+  });
+  return isMixed ? "" : (href ?? "");
+});
+const selectionTextAlign = computed<TextAlignValue>(() => {
+  const value = selectionToolbarState.value.selection.$from.parent.attrs.textAlign;
+  return value === "center" || value === "right" || value === "justify" ? value : "left";
+});
 // 自定义颜色按模式各存一份，色板用当前值展示
-const customColors = reactive({ textColor: '#111827', highlight: '#fde68a' });
-const textColorDetails = computed(() => colorDetailsOf('text', customColors.textColor));
-const highlightDetails = computed(() => colorDetailsOf('background', customColors.highlight));
+const customColors = reactive({ textColor: "#111827", highlight: "#fde68a" });
+const textColorDetails = computed(() => colorDetailsOf("text", customColors.textColor));
+const highlightDetails = computed(() => colorDetailsOf("background", customColors.highlight));
 
 const detailOptionsFor = (modeId: FormatModeId | undefined) => {
-  if (modeId === 'heading') return HEADING_DETAILS;
-  if (modeId === 'fontSize') return FONT_SIZE_DETAILS;
-  if (modeId === 'textColor') return textColorDetails.value;
-  if (modeId === 'highlight') return highlightDetails.value;
+  if (modeId === "heading") return HEADING_DETAILS;
+  if (modeId === "textAlign") return TEXT_ALIGN_DETAILS;
+  if (modeId === "fontSize") return FONT_SIZE_DETAILS;
+  if (modeId === "textColor") return textColorDetails.value;
+  if (modeId === "highlight") return highlightDetails.value;
   return [];
 };
 
 const formatDetailOptions = computed(() => detailOptionsFor(currentModeId.value));
-const detailIndex = computed(() => detailIndexByMode[currentModeId.value ?? ''] ?? 0);
+const detailIndex = computed(() => detailIndexByMode[currentModeId.value ?? ""] ?? 0);
 const showFormatDetail = computed(
   () => showFormatModes.value && formatDetailOptions.value.length > 0,
 );
@@ -1049,7 +1084,7 @@ const onSelectDetail = (index: number | null) => {
 
 const onPickCustomColor = (color: string) => {
   const modeId = currentModeId.value;
-  if (modeId !== 'textColor' && modeId !== 'highlight') return;
+  if (modeId !== "textColor" && modeId !== "highlight") return;
   customColors[modeId] = color;
   detailIndexByMode[modeId] = detailOptionsFor(modeId).length - 1;
 };
@@ -1090,13 +1125,13 @@ watch(
 
 const onAltKeyDown = (event: KeyboardEvent) => {
   // Alt+Ctrl 是详情菜单的层级快捷键，不能顺手把应用确认武装起来
-  if (event.key !== 'Alt' || event.ctrlKey) return;
+  if (event.key !== "Alt" || event.ctrlKey) return;
   if (showFormatModes.value) formatArmed = true;
 };
 
 // 松开 Alt 立刻解除武装，纯选字不再弹出确认
 const onAltKeyUp = (event: KeyboardEvent) => {
-  if (event.key === 'Alt') formatArmed = false;
+  if (event.key === "Alt") formatArmed = false;
 };
 
 const onSelectMode = (index: number | null) => {
@@ -1128,6 +1163,97 @@ const applySelectionHighlight = (color: string | null) => {
   refreshTextSelectionToolbar();
 };
 
+const HREF_SCHEME = /^(https?:\/\/|mailto:|tel:)/i;
+const ABSOLUTE_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+
+// 只放行 http/https/mailto/tel，javascript: 一类协议不能被当成"没写协议"再补 https
+const normalizeLinkHref = (raw: string): string | null => {
+  const value = raw.trim();
+  if (!value) return null;
+  if (HREF_SCHEME.test(value)) return value;
+  if (ABSOLUTE_SCHEME.test(value)) return null;
+  return `https://${value}`;
+};
+
+const applySelectionLink = (href: string) => {
+  const normalized = normalizeLinkHref(href);
+  if (!normalized) {
+    showClipboardNotice("链接格式无效，请填写 http(s)://、mailto: 或 tel: 地址");
+    return;
+  }
+  isPointerOverTextSelectionToolbar.value = true;
+  editor.commands.addLink({ href: normalized });
+  refreshTextSelectionToolbar();
+  void refreshToolbarAfterLayout();
+};
+
+const removeSelectionLink = () => {
+  isPointerOverTextSelectionToolbar.value = true;
+  editor.commands.removeLink();
+  refreshTextSelectionToolbar();
+};
+
+const applySelectionTextAlign = (value: TextAlignValue) => {
+  editor.commands.setTextAlign(value);
+  isPointerOverTextSelectionToolbar.value = true;
+  refreshTextSelectionToolbar();
+};
+
+const parseNoteMentionTarget = (raw: string): NoteFileContext | null => {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    const fileName = typeof parsed?.fileName === "string" ? parsed.fileName : "";
+    if (!fileName) return null;
+    return {
+      fileName,
+      ...(typeof parsed?.dir === "string" ? { dir: parsed.dir } : {}),
+      ...(typeof parsed?.filePath === "string" ? { filePath: parsed.filePath } : {}),
+    };
+  } catch {
+    return null;
+  }
+};
+
+const openExternalHref = (href: string) => {
+  if (!HREF_SCHEME.test(href)) return;
+  if (isTauri()) {
+    void openUrl(href);
+    return;
+  }
+  window.open(href, "_blank", "noopener,noreferrer");
+};
+
+const activateMention = async (element: Element) => {
+  try {
+    const kind = element.getAttribute("data-mention-kind");
+    const target = element.getAttribute("data-mention-target") ?? "";
+    if (kind === "tag") {
+      if (target) await router.push({ path: "/set", query: { tag: target } });
+      return;
+    }
+    if (kind !== "note") return;
+    const context = parseNoteMentionTarget(target);
+    if (context) await openNote(noteFileLocationOf(context));
+  } catch (cause) {
+    const message = getErrorMessage(cause);
+    showClipboardNotice(`打开提及失败：${message}`);
+    if (isTauri()) await logError(`富文本打开提及失败：${message}`);
+  }
+};
+
+// 编辑态普通点击要留给落光标，所以链接与提及都只在只读态或 Ctrl/Cmd 点击时跳转
+const onEditorDomClick = (event: MouseEvent) => {
+  if (!(event.target instanceof Element)) return;
+  const anchor = event.target.closest("a[href]");
+  const mention = anchor ? null : event.target.closest("[data-mention]");
+  if (!anchor && !mention) return;
+  if (!readOnly.value && !event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (anchor) openExternalHref(anchor.getAttribute("href") ?? "");
+  else if (mention) void activateMention(mention);
+};
+
 const applyFormatMode = (index: number) => {
   const mode = FORMAT_MODES[index];
   if (!mode) return;
@@ -1135,31 +1261,34 @@ const applyFormatMode = (index: number) => {
   const detailIdx = detailIndexByMode[mode.id] ?? 0;
   const detail = detailOptionsFor(mode.id)[detailIdx];
   switch (mode.id) {
-    case 'heading':
+    case "heading":
       // 详情最后一项是取消标题，其余索引 + 1 就是标题级别
       if (isHeadingCancelIndex(detailIdx)) commands.setParagraph();
       else commands.toggleHeading({ level: detailIdx + 1 });
       break;
-    case 'bold':
+    case "textAlign":
+      commands.setTextAlign(TEXT_ALIGN_DETAILS[detailIdx]?.align ?? "left");
+      break;
+    case "bold":
       commands.toggleBold();
       break;
-    case 'italic':
+    case "italic":
       commands.toggleItalic();
       break;
-    case 'underline':
+    case "underline":
       commands.toggleUnderline();
       break;
-    case 'fontSize': {
+    case "fontSize": {
       const size = FONT_SIZE_DETAILS[detailIdx]?.size;
       if (size) commands.addFontSize({ size });
       else commands.removeFontSize();
       break;
     }
-    case 'textColor':
+    case "textColor":
       if (detail?.swatch) commands.addTextColor({ color: detail.swatch });
       else commands.removeTextColor();
       break;
-    case 'highlight':
+    case "highlight":
       if (detail?.swatch) commands.addBackgroundColor({ color: detail.swatch });
       else commands.removeBackgroundColor();
       break;
@@ -1205,7 +1334,7 @@ const selectionRangeInsideEditor = (): Range | null => {
       range.commonAncestorContainer instanceof HTMLElement
         ? range.commonAncestorContainer
         : range.commonAncestorContainer.parentElement;
-    return ancestor?.closest('[data-node-view-root]') ? null : range;
+    return ancestor?.closest("[data-node-view-root]") ? null : range;
   }
   const selection = window.getSelection();
   const isToolbarInteraction = isToolbarEngaged();
@@ -1226,7 +1355,7 @@ const selectionRangeInsideEditor = (): Range | null => {
     range.commonAncestorContainer instanceof HTMLElement
       ? range.commonAncestorContainer
       : range.commonAncestorContainer.parentElement;
-  return ancestor?.closest('[data-node-view-root]') ? null : range;
+  return ancestor?.closest("[data-node-view-root]") ? null : range;
 };
 
 const cancelToolbarHide = () => {
@@ -1272,7 +1401,7 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
     toolbarPointer.y = event.clientY;
     isPointerOverTextSelectionToolbar.value =
       event.target instanceof Element &&
-      event.target.closest('.text-selection-toolbar, .text-selection-color-picker') !== null;
+      event.target.closest(".text-selection-toolbar, .text-selection-color-picker") !== null;
   }
   // 菜单/取色器等弹层展开时整条工具栏不能消失，否则弹层会跟着被卸载
   if (
@@ -1283,7 +1412,7 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
     return;
   }
   const range = selectionRangeInsideEditor();
-  const canvas = editorMounted ? (editor.view.dom.closest('.canvas') as HTMLElement | null) : null;
+  const canvas = editorMounted ? (editor.view.dom.closest(".canvas") as HTMLElement | null) : null;
   if (!canvas || !Number.isFinite(toolbarPointer.x) || !Number.isFinite(toolbarPointer.y)) {
     hideTextSelectionToolbar();
     return;
@@ -1298,7 +1427,7 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
   const selectionRects = Array.from(range.getClientRects()).filter(
     (rect) => rect.width > 0 && rect.height > 0,
   );
-  const canvasContainer = view.dom.closest('.canvas-container') as HTMLElement | null;
+  const canvasContainer = view.dom.closest(".canvas-container") as HTMLElement | null;
   if (!selectionRects.length || !canvasContainer) {
     if (isToolbarEngaged()) return;
     hideTextSelectionToolbar();
@@ -1308,7 +1437,7 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
   const lastRect = selectionRects[selectionRects.length - 1];
   const canvasRect = canvas.getBoundingClientRect();
   const viewportRect = canvasContainer.getBoundingClientRect();
-  const toolbar = canvasContainer.querySelector('.text-selection-toolbar');
+  const toolbar = canvasContainer.querySelector(".text-selection-toolbar");
   const toolbarRect = toolbar?.getBoundingClientRect();
   const toolbarHeight = layoutToViewportSize(
     view,
@@ -1368,7 +1497,7 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
     });
   if (!isPointerOverSelection && !forceShow) {
     // 松手点常在选区外一像素，且选区/内容刷新时指针也可能落在矩形外，只有悬停移开才收起
-    if (event && event.type !== 'mouseup') scheduleToolbarHide();
+    if (event && event.type !== "mouseup") scheduleToolbarHide();
     return;
   }
   cancelToolbarHide();
@@ -1378,10 +1507,10 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
 // 工具栏、选区手柄以及取色弹层（Vuetify 会把菜单 Teleport 到 .v-overlay-container）都属于工具栏交互，点它们不算点外部
 const isTextSelectionOverlayTarget = (target: EventTarget | null): boolean =>
   target instanceof Element &&
-  !!target.closest('.text-selection-toolbar, .text-selection-color-picker, .text-selection-handle');
+  !!target.closest(".text-selection-toolbar, .text-selection-color-picker, .text-selection-handle");
 
 // 取色弹层挂载期间工具栏必须常驻：它随工具栏一起卸载，且触摸端没有 hover 用来重算交互态
-const isColorPickerMounted = () => document.querySelector('.text-selection-color-picker') !== null;
+const isColorPickerMounted = () => document.querySelector(".text-selection-color-picker") !== null;
 
 const onTextSelectionMouseDown = (event: MouseEvent) => {
   if (event.button !== 0 || !editorMounted) return;
@@ -1400,7 +1529,7 @@ const onTextSelectionMouseDown = (event: MouseEvent) => {
 const onTextSelectionPointerMove = (event: PointerEvent) => {
   if (!event.isTrusted) return;
   // 触摸有独立手势链路，这里只处理鼠标悬停，避免手指抬起后反复计算并抖动收起工具栏
-  if (event.pointerType === 'touch') return;
+  if (event.pointerType === "touch") return;
   if (event.buttons !== 0 && isTextSelectionToolbarVisible.value) return;
   updateTextSelectionToolbar(event);
 };
@@ -1413,7 +1542,7 @@ const onTouchTextSelectionContextMenu = (event: MouseEvent) => {
 };
 
 const onTouchSelectionPointerDown = (event: PointerEvent) => {
-  if (event.pointerType !== 'touch') return;
+  if (event.pointerType !== "touch") return;
   const insideEditor =
     event.target instanceof Node && editorMounted && editor.view.dom.contains(event.target);
   isTouchPointerOnEditor.value = insideEditor;
@@ -1518,13 +1647,13 @@ const copySelectedText = async () => {
   const { state } = editor;
   const { from, to } = state.selection;
   if (from === to) return;
-  const text = state.doc.textBetween(from, to, '\n');
+  const text = state.doc.textBetween(from, to, "\n");
   try {
-    if (!navigator.clipboard?.writeText) throw new Error('当前环境不支持剪贴板写入');
+    if (!navigator.clipboard?.writeText) throw new Error("当前环境不支持剪贴板写入");
     await navigator.clipboard.writeText(text);
-    showClipboardNotice('已复制选中文字');
+    showClipboardNotice("已复制选中文字");
   } catch (cause) {
-    await reportClipboardFailure('复制', cause);
+    await reportClipboardFailure("复制", cause);
   }
 };
 
@@ -1533,7 +1662,7 @@ const pastePlainText = async () => {
   const { from, to } = state.selection;
   if (from === to) return;
   try {
-    if (!navigator.clipboard?.readText) throw new Error('当前环境不支持读取剪贴板');
+    if (!navigator.clipboard?.readText) throw new Error("当前环境不支持读取剪贴板");
     const text = await navigator.clipboard.readText();
     const currentSelection = editor.state.selection;
     if (
@@ -1541,17 +1670,17 @@ const pastePlainText = async () => {
       currentSelection.from !== from ||
       currentSelection.to !== to
     ) {
-      showClipboardNotice('选区已变化，请重新选择后粘贴');
+      showClipboardNotice("选区已变化，请重新选择后粘贴");
       return;
     }
     if (!text) {
-      showClipboardNotice('剪贴板中没有纯文本');
+      showClipboardNotice("剪贴板中没有纯文本");
       return;
     }
     editor.view.dispatch(editor.state.tr.insertText(text, from, to));
-    showClipboardNotice('已粘贴纯文本');
+    showClipboardNotice("已粘贴纯文本");
   } catch (cause) {
-    await reportClipboardFailure('粘贴', cause);
+    await reportClipboardFailure("粘贴", cause);
   }
 };
 
@@ -1578,11 +1707,11 @@ interface ViewportRect {
 
 const pendingApply = ref(false);
 const pendingFormat = ref(0);
-const pendingLabel = computed(() => FORMAT_MODES[pendingFormat.value]?.label ?? '格式');
+const pendingLabel = computed(() => FORMAT_MODES[pendingFormat.value]?.label ?? "格式");
 // 标题/颜色等带详情选项的模式，把具体选项一并带进确认文案
 const pendingDisplayLabel = computed(() => {
   const modeId = FORMAT_MODES[pendingFormat.value]?.id;
-  const detail = detailOptionsFor(modeId)[detailIndexByMode[modeId ?? ''] ?? 0]?.label;
+  const detail = detailOptionsFor(modeId)[detailIndexByMode[modeId ?? ""] ?? 0]?.label;
   return detail ? `${pendingLabel.value} : ${detail}` : pendingLabel.value;
 });
 const overlayPos = ref({ left: 0, top: 0 });
@@ -1712,7 +1841,7 @@ const AUTO_HEIGHT_EXTRA = 10;
 // auto-height 类解除了 height:100% 钳制，所以 offsetHeight 即内容自然高度
 const syncAutoHeight = () => {
   if (!autoHeight.value) return;
-  const scrollEl = wrapperRef.value?.querySelector('.editor-scroll') as HTMLElement | null;
+  const scrollEl = wrapperRef.value?.querySelector(".editor-scroll") as HTMLElement | null;
   if (!scrollEl) return;
   const height = Math.ceil(scrollEl.offsetHeight + AUTO_HEIGHT_EXTRA);
   baseRef.value?.controller.resizeTo({ height });
@@ -1804,6 +1933,8 @@ onMounted(() => {
   if (editorMount.value) {
     editor.mount(editorMount.value);
     editorMounted = true;
+    editorDom = editor.view.dom;
+    editorDom.addEventListener("click", onEditorDomClick);
     syncReadOnly(readOnly.value);
     observer.observe(editorMount.value);
     if (richTextConfig.value.content) {
@@ -1815,24 +1946,24 @@ onMounted(() => {
       syncAutoHeight();
     });
   }
-  window.addEventListener('Mindrizzle:canvas-transform', onCanvasTransform);
-  window.addEventListener('keydown', onAltKeyDown);
-  window.addEventListener('keyup', onAltKeyUp);
-  window.addEventListener('mousedown', onTextSelectionMouseDown, true);
-  window.addEventListener('pointerdown', onTouchSelectionPointerDown, true);
-  window.addEventListener('pointerup', onPointerEnd, true);
-  window.addEventListener('pointercancel', onPointerEnd, true);
-  window.addEventListener('pointermove', onTextSelectionPointerMove, true);
-  window.addEventListener('contextmenu', onTouchTextSelectionContextMenu, true);
-  window.addEventListener('mouseup', onSelectionMouseUp);
-  window.addEventListener('Mindrizzle:rich-text-context-format', onRichTextContextFormat);
-  document.addEventListener('selectionchange', scheduleRefreshTextSelectionToolbar);
+  window.addEventListener("Mindrizzle:canvas-transform", onCanvasTransform);
+  window.addEventListener("keydown", onAltKeyDown);
+  window.addEventListener("keyup", onAltKeyUp);
+  window.addEventListener("mousedown", onTextSelectionMouseDown, true);
+  window.addEventListener("pointerdown", onTouchSelectionPointerDown, true);
+  window.addEventListener("pointerup", onPointerEnd, true);
+  window.addEventListener("pointercancel", onPointerEnd, true);
+  window.addEventListener("pointermove", onTextSelectionPointerMove, true);
+  window.addEventListener("contextmenu", onTouchTextSelectionContextMenu, true);
+  window.addEventListener("mouseup", onSelectionMouseUp);
+  window.addEventListener("Mindrizzle:rich-text-context-format", onRichTextContextFormat);
+  document.addEventListener("selectionchange", scheduleRefreshTextSelectionToolbar);
   // 移动端键盘弹出改的是 visualViewport，window.resize 不一定触发，工具栏与手柄要跟着重排
-  window.visualViewport?.addEventListener('resize', scheduleRefreshTextSelectionToolbar, {
+  window.visualViewport?.addEventListener("resize", scheduleRefreshTextSelectionToolbar, {
     passive: true,
   });
-  window.addEventListener('resize', keepApplyCardInViewport);
-  window.addEventListener('resize', scheduleRefreshTextSelectionToolbar, { passive: true });
+  window.addEventListener("resize", keepApplyCardInViewport);
+  window.addEventListener("resize", scheduleRefreshTextSelectionToolbar, { passive: true });
   onUnmounted(() => observer.disconnect());
 });
 
@@ -1858,22 +1989,24 @@ onUnmounted(() => {
   if (contentResizeFrame) cancelAnimationFrame(contentResizeFrame);
   contentResizeFrame = 0;
   stopScrollbarDrag();
+  editorDom?.removeEventListener("click", onEditorDomClick);
+  editorDom = null;
   editor.unmount();
-  window.removeEventListener('Mindrizzle:canvas-transform', onCanvasTransform);
-  window.removeEventListener('keydown', onAltKeyDown);
-  window.removeEventListener('keyup', onAltKeyUp);
-  window.removeEventListener('mousedown', onTextSelectionMouseDown, true);
-  window.removeEventListener('pointerdown', onTouchSelectionPointerDown, true);
-  window.removeEventListener('pointerup', onPointerEnd, true);
-  window.removeEventListener('pointercancel', onPointerEnd, true);
-  window.removeEventListener('pointermove', onTextSelectionPointerMove, true);
-  window.removeEventListener('contextmenu', onTouchTextSelectionContextMenu, true);
-  window.removeEventListener('mouseup', onSelectionMouseUp);
-  window.removeEventListener('Mindrizzle:rich-text-context-format', onRichTextContextFormat);
-  document.removeEventListener('selectionchange', scheduleRefreshTextSelectionToolbar);
-  window.visualViewport?.removeEventListener('resize', scheduleRefreshTextSelectionToolbar);
-  window.removeEventListener('resize', keepApplyCardInViewport);
-  window.removeEventListener('resize', scheduleRefreshTextSelectionToolbar);
+  window.removeEventListener("Mindrizzle:canvas-transform", onCanvasTransform);
+  window.removeEventListener("keydown", onAltKeyDown);
+  window.removeEventListener("keyup", onAltKeyUp);
+  window.removeEventListener("mousedown", onTextSelectionMouseDown, true);
+  window.removeEventListener("pointerdown", onTouchSelectionPointerDown, true);
+  window.removeEventListener("pointerup", onPointerEnd, true);
+  window.removeEventListener("pointercancel", onPointerEnd, true);
+  window.removeEventListener("pointermove", onTextSelectionPointerMove, true);
+  window.removeEventListener("contextmenu", onTouchTextSelectionContextMenu, true);
+  window.removeEventListener("mouseup", onSelectionMouseUp);
+  window.removeEventListener("Mindrizzle:rich-text-context-format", onRichTextContextFormat);
+  document.removeEventListener("selectionchange", scheduleRefreshTextSelectionToolbar);
+  window.visualViewport?.removeEventListener("resize", scheduleRefreshTextSelectionToolbar);
+  window.removeEventListener("resize", keepApplyCardInViewport);
+  window.removeEventListener("resize", scheduleRefreshTextSelectionToolbar);
 });
 
 // 开启瞬间按当前内容测一次
@@ -2002,7 +2135,7 @@ defineExpose({
 
 .text-selection-handle::before,
 .text-selection-handle::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 50%;
   background: rgb(var(--v-theme-primary));

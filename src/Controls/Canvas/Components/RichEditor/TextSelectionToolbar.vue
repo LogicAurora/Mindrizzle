@@ -29,6 +29,31 @@
               <span class="toolbar-section-label">段落</span>
             </div>
             <v-divider vertical class="toolbar-section-divider" />
+            <div class="toolbar-section align-section">
+              <v-btn-toggle
+                v-model="textAlignRef"
+                mandatory
+                density="compact"
+                divided
+                rounded="lg"
+                class="toolbar-button-group"
+              >
+                <v-btn
+                  v-for="option in TEXT_ALIGN_DETAILS"
+                  :key="option.align"
+                  :value="option.align"
+                  :icon="option.icon"
+                  :color="textAlignRef === option.align ? 'primary' : undefined"
+                  :aria-label="option.label"
+                  :aria-pressed="textAlignRef === option.align"
+                  :title="option.label"
+                  size="small"
+                  @mousedown.prevent
+                />
+              </v-btn-toggle>
+              <span class="toolbar-section-label">对齐</span>
+            </div>
+            <v-divider vertical class="toolbar-section-divider" />
             <div class="toolbar-section">
               <v-btn-toggle
                 :model-value="activeFormatButtons"
@@ -185,6 +210,42 @@
             </div>
           </div>
           <v-divider />
+          <div class="toolbar-link-row">
+            <span class="toolbar-section-label">链接</span>
+            <v-text-field
+              v-model="linkDraft"
+              density="compact"
+              variant="outlined"
+              hide-details
+              single-line
+              placeholder="https://"
+              aria-label="链接地址"
+              class="link-input"
+              @mousedown.stop
+              @keydown.enter.prevent="submitLink"
+              @focus="setControlFocus('link', true)"
+              @blur="setControlFocus('link', false)"
+            />
+            <v-btn
+              size="small"
+              variant="text"
+              :disabled="!linkDraft.trim()"
+              @mousedown.prevent
+              @click="submitLink"
+            >
+              应用
+            </v-btn>
+            <v-btn
+              size="small"
+              variant="text"
+              :disabled="!linkHref"
+              @mousedown.prevent
+              @click="emit('remove-link')"
+            >
+              移除
+            </v-btn>
+          </div>
+          <v-divider />
           <div class="toolbar-clipboard-row">
             <span class="toolbar-section-label">剪贴板</span>
             <v-btn
@@ -213,7 +274,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch } from "vue";
 import {
   mdiContentCopy,
   mdiContentPaste,
@@ -222,15 +283,16 @@ import {
   mdiFormatClear,
   mdiFormatItalic,
   mdiFormatUnderline,
-} from '@mdi/js';
+} from "@mdi/js";
 
-import { Z_LAYER } from '../../Core/zIndex.ts';
+import { Z_LAYER } from "../../Core/zIndex.ts";
 import {
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   type FontSizeOption,
-} from './extensions/font-size.ts';
+} from "./extensions/font-size.ts";
+import { TEXT_ALIGN_DETAILS, type TextAlignValue } from "./formatModes.ts";
 
 const props = defineProps<{
   visible: boolean;
@@ -243,37 +305,47 @@ const props = defineProps<{
   selectedFontSize: FontSizeOption | null;
   textColor: string;
   highlightColor: string;
+  linkHref: string;
+  textAlign: TextAlignValue;
 }>();
 
 const emit = defineEmits<{
-  (e: 'menu-open', value: boolean): void;
-  (e: 'toggle-bold'): void;
-  (e: 'toggle-italic'): void;
-  (e: 'toggle-underline'): void;
-  (e: 'apply-heading', level: number | null): void;
-  (e: 'apply-font-size', size: FontSizeOption): void;
-  (e: 'remove-font-size'): void;
-  (e: 'apply-text-color', color: string | null): void;
-  (e: 'apply-highlight', color: string | null): void;
-  (e: 'copy-text'): void;
-  (e: 'paste-text'): void;
+  (e: "menu-open", value: boolean): void;
+  (e: "toggle-bold"): void;
+  (e: "toggle-italic"): void;
+  (e: "toggle-underline"): void;
+  (e: "apply-heading", level: number | null): void;
+  (e: "apply-font-size", size: FontSizeOption): void;
+  (e: "remove-font-size"): void;
+  (e: "apply-text-color", color: string | null): void;
+  (e: "apply-highlight", color: string | null): void;
+  (e: "apply-link", href: string): void;
+  (e: "remove-link"): void;
+  (e: "apply-text-align", value: TextAlignValue): void;
+  (e: "copy-text"): void;
+  (e: "paste-text"): void;
 }>();
 
 const headingOptions = [
-  { title: '正文', value: 0 },
-  { title: '标题 1', value: 1 },
-  { title: '标题 2', value: 2 },
-  { title: '标题 3', value: 3 },
-  { title: '标题 4', value: 4 },
-  { title: '标题 5', value: 5 },
-  { title: '标题 6', value: 6 },
+  { title: "正文", value: 0 },
+  { title: "标题 1", value: 1 },
+  { title: "标题 2", value: 2 },
+  { title: "标题 3", value: 3 },
+  { title: "标题 4", value: 4 },
+  { title: "标题 5", value: 5 },
+  { title: "标题 6", value: 6 },
 ];
 const customTextColor = ref(props.textColor);
 const customHighlightColor = ref(props.highlightColor);
+const linkDraft = ref(props.linkHref);
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const isHeadingMenuOpen = ref(false);
 const focusedControls = new Set<string>();
-
+// 用读写分离的 computed 跟随 prop，同时把用户点击写回父级；本地 ref + 双向 watch 会形成回环
+const textAlignRef = computed<TextAlignValue>({
+  get: () => props.textAlign,
+  set: (value) => emit("apply-text-align", value),
+});
 watch(
   () => props.textColor,
   (color) => (customTextColor.value = color),
@@ -281,6 +353,10 @@ watch(
 watch(
   () => props.highlightColor,
   (color) => (customHighlightColor.value = color),
+);
+watch(
+  () => props.linkHref,
+  (href) => (linkDraft.value = href),
 );
 watch(
   () => props.visible,
@@ -299,13 +375,13 @@ const toolbarStyle = computed(() => ({
 }));
 
 const activeFormatButtons = computed(() => [
-  ...(props.isBoldActive ? ['bold'] : []),
-  ...(props.isItalicActive ? ['italic'] : []),
-  ...(props.isUnderlineActive ? ['underline'] : []),
+  ...(props.isBoldActive ? ["bold"] : []),
+  ...(props.isItalicActive ? ["italic"] : []),
+  ...(props.isUnderlineActive ? ["underline"] : []),
 ]);
 
 const emitToolbarOpenState = () => {
-  emit('menu-open', isHeadingMenuOpen.value || focusedControls.size > 0);
+  emit("menu-open", isHeadingMenuOpen.value || focusedControls.size > 0);
 };
 
 const setHeadingMenuOpen = (isOpen: boolean) => {
@@ -320,12 +396,12 @@ const setControlFocus = (control: string, isFocused: boolean) => {
 };
 
 const textColorMenuProps = {
-  contentClass: 'text-selection-color-picker',
-  'onUpdate:modelValue': (isOpen: boolean) => setControlFocus('text-color-picker', isOpen),
+  contentClass: "text-selection-color-picker",
+  "onUpdate:modelValue": (isOpen: boolean) => setControlFocus("text-color-picker", isOpen),
 };
 const highlightMenuProps = {
-  contentClass: 'text-selection-color-picker',
-  'onUpdate:modelValue': (isOpen: boolean) => setControlFocus('highlight-picker', isOpen),
+  contentClass: "text-selection-color-picker",
+  "onUpdate:modelValue": (isOpen: boolean) => setControlFocus("highlight-picker", isOpen),
 };
 
 const fontSizeValue = computed(() =>
@@ -335,20 +411,26 @@ const fontSizeValue = computed(() =>
 const selectHeading = (value: string | number | null) => {
   const level = Number(value);
   if (!Number.isInteger(level) || level < 0 || level > 6) return;
-  emit('apply-heading', level === 0 ? null : level);
+  emit("apply-heading", level === 0 ? null : level);
 };
 
 const applyFontSize = (value: number | string | null) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return;
   const size = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(parsed)));
-  emit('apply-font-size', `${size}px`);
+  emit("apply-font-size", `${size}px`);
 };
 
-const emitCustomColor = (kind: 'text' | 'highlight', color: string | null) => {
+const emitCustomColor = (kind: "text" | "highlight", color: string | null) => {
   if (!color || !HEX_COLOR_PATTERN.test(color)) return;
-  if (kind === 'text') emit('apply-text-color', color);
-  else emit('apply-highlight', color);
+  if (kind === "text") emit("apply-text-color", color);
+  else emit("apply-highlight", color);
+};
+
+const submitLink = () => {
+  const href = linkDraft.value.trim();
+  if (!href) return;
+  emit("apply-link", href);
 };
 </script>
 
@@ -499,6 +581,7 @@ const emitCustomColor = (kind: 'text' | 'highlight', color: string | null) => {
   line-height: 1;
 }
 
+.toolbar-link-row,
 .toolbar-clipboard-row {
   display: flex;
   flex-wrap: wrap;
@@ -507,6 +590,16 @@ const emitCustomColor = (kind: 'text' | 'highlight', color: string | null) => {
   gap: 6px;
   min-height: 32px;
   padding-top: 3px;
+}
+
+.align-section {
+  flex: 0 1 auto;
+}
+
+.link-input {
+  flex: 1 1 200px;
+  max-width: 260px;
+  min-width: 120px;
 }
 
 .selection-toolbar-enter-active,
