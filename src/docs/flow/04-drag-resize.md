@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-22 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 04 拖拽与缩放
 
@@ -117,7 +117,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["onDragPointerDown"] --> B["NodeSelection.create + dispatch"]
+  A["onDragPointerDown"] --> A2["派发 Mindrizzle:block-drag-start 收起选区工具栏"]
+  A2 --> B["NodeSelection.create + dispatch"]
   B --> C["source = {editor, node, from, to}"]
   C --> D["createGhost 跟随鼠标"]
   D --> E["挂 pointermove/mouseup（捕获）"]
@@ -139,6 +140,8 @@ flowchart TD
 ```
 
 > 这是编辑器内的行级拖拽，与画布级块拖拽（4.1）完全不同。**Tauri Linux 的 WebKitGTK 不派发 HTML5 DnD**，所以用 pointerdown + window 级事件自实现。
+> 拖拽起手的 `pointerdown.prevent` 会吞掉兼容 `mousedown`，所以选区工具栏由 `Mindrizzle:block-drag-start` 主动收起；
+> `resolveEditorHit` / `resolveDropAnchor` 用 `elementsFromPoint` 穿透工具栏、选区手柄等浮层取下方元素，否则落点会停在浮层上并退回文档末尾。
 
 ## 维护提示
 

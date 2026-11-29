@@ -1390,6 +1390,16 @@ const scheduleToolbarHide = () => {
   }, TOOLBAR_HIDE_DELAY_MS);
 };
 
+// 块手柄拖拽的 pointerdown 已 preventDefault，兼容 mousedown 不会派发，只能靠拖拽事件主动收起选区 UI
+const onBlockDragStart = () => {
+  isTouchTextSelectionActive.value = false;
+  isTouchSelectionRangePreferred.value = false;
+  isTouchSelectionHandlesVisible.value = false;
+  isTextSelectionDragging.value = false;
+  touchSelectionFingerDrag = null;
+  hideTextSelectionToolbar();
+};
+
 interface ToolbarPlacement {
   position: { left: number; top: number };
   isBelowSelection: boolean;
@@ -2117,6 +2127,11 @@ function bindLifecycleListeners(): Array<() => void> {
       dom,
       isActive: () => showFormatModes.value,
       onEvent: onRichTextContextFormat,
+    }),
+    bindEditorGlobalEvent(window, "Mindrizzle:block-drag-start", {
+      dom,
+      isActive: isSelectionUiActive,
+      onEvent: onBlockDragStart,
     }),
     bindEditorGlobalEvent(document, "selectionchange", toolbar),
     bindEditorGlobalEvent(visualViewport, "resize", toolbar, { passive: true }),
