@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: '发布通道（beta/alpha 的序号自动递增）'
+        description: "发布通道（beta/alpha 的序号自动递增）"
         required: true
-        default: 'stable'
+        default: "stable"
         type: choice
         options: [stable, beta, alpha]
       version:
-        description: '主版本号（例：1.4.0；v 前缀可有可无；不要带 -beta.1 后缀）'
+        description: "主版本号（例：1.4.0；v 前缀可有可无；不要带 -beta.1 后缀）"
         required: true
         type: string
       publish:
-        description: '构建完成后自动发布（不勾选则停在草稿，人工核对后再发）'
+        description: "构建完成后自动发布（不勾选则停在草稿，人工核对后再发）"
         required: false
         default: false
         type: boolean
@@ -77,17 +77,37 @@ jobs:
           fi
           TAG="v$VER"
 
-          CLIFF_ARGS="--unreleased --strip all"
+          # 先取 HEAD 可达的最新标签；历史被改写或标签只在别的通道上时 describe 会失配，退回版本号最高的同通道标签
+          latest_tag_matching() {
+            local reachable
+            reachable=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+            if [[ -n "$reachable" ]] && [[ "$reachable" =~ $1 ]]; then
+              printf '%s' "$reachable"
+              return
+            fi
+            git tag -l 'v*' | grep -E "$1" | sort -V | tail -n1 || true
+          }
+
+          PREV_TAG=$(latest_tag_matching '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$')
           if [[ "$CH" == "stable" ]]; then
-            PREV_STABLE=$(git tag -l 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
-            if [[ -n "$PREV_STABLE" ]]; then
-              CLIFF_ARGS="--strip all ${PREV_STABLE}..HEAD"
-              echo "::notice::stable changelog range: ${PREV_STABLE}..HEAD"
+            # 上一个 stable 才是 stable 的基线；还没发过 stable 时退回最近一次任何通道的发布
+            STABLE_TAG=$(latest_tag_matching '^v[0-9]+\.[0-9]+\.[0-9]+$')
+            [[ -n "$STABLE_TAG" ]] && PREV_TAG="$STABLE_TAG"
+          fi
+
+          # 显式给区间，不依赖 git-cliff 的 --unreleased
+          CLIFF_ARGS="--strip all"
+          if [[ -n "$PREV_TAG" ]]; then
+            if git merge-base --is-ancestor "$PREV_TAG" HEAD; then
+              CLIFF_ARGS="--strip all ${PREV_TAG}..HEAD"
             else
-              CLIFF_ARGS="--strip all"
-              echo "::notice::首个 stable，changelog 覆盖全部历史"
+              # 历史被改写后旧标签不再是祖先，改按上次发布的提交时间切分，免得把已发布的提交重复写进日志
+              PREV_DATE=$(git log -1 --format=%ct "$PREV_TAG")
+              PREV_BASE=$(git log -1 --before="@${PREV_DATE}" --format=%H HEAD || true)
+              [[ -n "$PREV_BASE" ]] && CLIFF_ARGS="--strip all ${PREV_BASE}..HEAD"
             fi
           fi
+          echo "::notice::changelog：${PREV_TAG:-首个发布}，参数 $CLIFF_ARGS"
 
           {
             echo "version=$VER"
@@ -246,16 +266,16 @@ jobs:
         include:
           - name: macos-aarch64
             platform: macos-latest
-            args: '--target aarch64-apple-darwin'
+            args: "--target aarch64-apple-darwin"
           - name: macos-x86_64
             platform: macos-latest
-            args: '--target x86_64-apple-darwin'
+            args: "--target x86_64-apple-darwin"
           - name: linux-x64
             platform: ubuntu-22.04
-            args: ''
+            args: ""
           - name: windows-x64
             platform: windows-latest
-            args: ''
+            args: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
@@ -371,7 +391,7 @@ jobs:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
-        with: { workspaces: './src-tauri -> target' }
+        with: { workspaces: "./src-tauri -> target" }
 
       - run: bun install --frozen-lockfile
 
@@ -383,7 +403,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.build.outputs.release_id }}
-          releaseAssetNamePattern: '[name]-[platform]-[arch][setup][ext]'
+          releaseAssetNamePattern: "[name]-[platform]-[arch][setup][ext]"
           args: ${{ matrix.args }} ${{ env.BUNDLE_ARGS }}
 
       - name: Backup artifacts
@@ -483,9 +503,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.build.outputs.tag }}
+          REPO: ${{ github.repository }}
+        # 本 job 没有 checkout，gh 无法从 .git 推断仓库，必须显式 --repo
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false
+          gh release edit "$TAG" --draft=false --repo "$REPO"
           echo "::notice::已发布 $TAG，channel-manifest 接着写入通道清单"
 
   summary:
