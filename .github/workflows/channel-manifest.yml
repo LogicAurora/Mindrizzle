@@ -3,6 +3,13 @@ name: Channel manifest
 on:
   release:
     types: [published]
+  # 事件漏跑时手动补：输入已发布 Release 的 tag 即可
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已发布 Release 的 tag（例：v0.0.1-alpha.5）"
+        required: true
+        type: string
 
 concurrency:
   group: channel-manifest
@@ -17,7 +24,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - name: Generate App Token
         id: app-token

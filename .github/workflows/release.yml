@@ -498,10 +498,21 @@ jobs:
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
+      # GITHUB_TOKEN 触发的 release:published 不会唤起下游 workflow（channel-manifest 会漏跑），所以换 App token 发布
+      - name: Generate App Token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
       - name: Publish draft release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ needs.build.outputs.tag }}
           REPO: ${{ github.repository }}
         # 本 job 没有 checkout，gh 无法从 .git 推断仓库，必须显式 --repo
@@ -619,7 +630,13 @@ jobs:
 
           **3. 通道清单自动写入**（发布后 \`channel-manifest.yml\` 把 latest.json 提交为 \`channel/$CH-latest.json\`，并从 release body 的「更新内容」段回填清单 \`notes\`（应用内更新弹窗的数据源），同时同步 \`package.json\` / \`Cargo.toml\` / \`Cargo.lock\` / \`tauri.conf.json\` 的版本号）
 
-          失败时手动补跑：
+          失败时手动补跑（直接补通道清单与版本号）：
+
+          \`\`\`bash
+          gh workflow run channel-manifest.yml --ref main -f tag=$TAG
+          \`\`\`
+
+          只想先补清单文件：
 
           \`\`\`bash
           gh release download $TAG --pattern latest.json --dir /tmp/upd --clobber
