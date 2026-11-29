@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-08 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 05 块生命周期
 
@@ -13,8 +13,8 @@
 ```mermaid
 stateDiagram-v2
   [*] --> Active: addComponent / load
-  Active --> Snapshot: 视口外 + 未固定<br/>virtualizeBlock()
-  Snapshot --> Active: 回到视口 / 被固定<br/>重建实例 + applyBlockScrolls
+  Active --> Snapshot: 退到视口外 900px<br/>virtualizeBlock()
+  Snapshot --> Active: 进入视口 400px / 被固定<br/>重建实例 + applyBlockScrolls
   Active --> Removed: deleteSelected
   Snapshot --> Removed: deleteSelected
   Removed --> [*]
@@ -34,36 +34,36 @@ flowchart TD
   E -->|是| Z
   E -->|否| F{"richTextDropTargetId === item.uuid?"}
   F -->|是| Z
-  F -->|否| G{"isBlockNearViewport?"}
+  F -->|否| G{"isBlockNearViewport(item, 是否已挂载)?"}
   G -->|是| Z
   G -->|否| H["false 走虚拟化"]
 ```
 
 > 以下情况永不虚拟化：选中 / 拖拽中 / resize 中 / popup 打开 / 富文本落点目标。
 
-## 图 5.3 reconcileVirtualBlocks 主流程
+## 图 5.3 虚拟化任务收集与分批执行
 
 ```mermaid
 flowchart TD
-  A["reconcileVirtualBlocks()"] --> B["focusedUuid()"]
-  B --> C["遍历 state.items"]
-  C --> D{"等于 focused?"}
+  A["collectVirtualTasks()"] --> B["focusedUuid()"]
+  B --> C["遍历 state.items（只做坐标换算）"]
+  C --> D{"等于 focused / isBlockPinned?"}
   D -->|是| E["保持 active"]
-  D -->|否| F{"isBlockPinned?"}
-  F -->|是| E
-  F -->|否| G{"isBlockNearViewport?"}
+  D -->|否| F{"isBlockNearViewport(item, 是否已挂载)?"}
+  F -->|是| G{"已挂载？"}
+  G -->|否| H["任务 mount"]
   G -->|是| E
-  G -->|否| H{"已虚拟化？"}
-  H -->|是| I["保留旧快照"]
-  H -->|否| J["virtualizeBlock 生成快照"]
-  E --> K["sameBlockUuids 对比"]
-  I --> K
+  F -->|否| I{"已挂载？"}
+  I -->|是| J["任务 release"]
+  I -->|否| E
+  H --> K["runVirtualReconcileFrame<br/>每帧执行有限个任务"]
   J --> K
-  K -->|相同| L["提前返回"]
-  K -->|不同| M["写 virtualSnapshots"]
-  M --> N["restoreScrollsSoon(touchedIds)"]
-  N --> O["nextTick + rAF 双补帧"]
+  K --> L["applyVirtualTasks 写 virtualSnapshots"]
+  L --> M["restoreScrollsSoon(touchedIds)"]
+  M --> N["nextTick + rAF 双补帧"]
 ```
+
+> 判定与换手拆成两步：`collectVirtualTasks` 只产出任务表，`runVirtualReconcileFrame` 每帧只执行有限个（静止时 2 个，平移中 1 个且只挂载、不销毁），避免一次重建多个 ProseMirror 实例卡住平移。挂载与销毁用两条边距：进入视口 ±400px 即挂载，退到 ±900px 外才销毁，平移在边界抖动时不会反复换手。`state.items` 增删时仍走同步全量 `reconcileVirtualBlocks()`，赶在首次渲染前定好虚拟集。
 
 ## 图 5.4 virtualizeBlock 内部
 
@@ -130,5 +130,6 @@ flowchart TD
 
 - 新增"固定块"条件 → 更新图 5.2
 - 改虚拟化顺序 → 更新图 5.4
+- 改虚拟化边距或分批策略 → 更新图 5.1 / 5.3
 - 改 autoHeight 推挤 → 更新图 5.5，并补充相关回归验证
 - 自动高度的测量、`resizeTo` 与光标跟随都在 `RichTextEditor.vue` 内，画布只保留通用 `applyBlockSize`

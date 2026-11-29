@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-05 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 03 交互会话状态机（MdrCanvas 内部）
 
@@ -16,6 +16,8 @@
 
 > 批注绘制（`AnnotationLayer` 内的 `isDrawing`）是第 6 个会话，但它挂在 `.annotation-catcher` 上并 `stopPropagation`，
 > 不参与上面五个会话的优先级判定；批注模式开启时 `startSelection` 直接短路。详见 12-annotation。
+>
+> 手动/触摸平移的 `applyPan` 每帧只追赶目标位移的 60%（`PAN_FOLLOW_RATIO`），残差 ≤1px 时吸齐：掉帧时画布不会一帧瞬移，松手后插值继续收敛到目标（`stopPan` 只结束会话）。收敛期间虚拟化视同平移中，只挂载不销毁。
 
 ## 图 3.1 五大交互会话总状态机
 

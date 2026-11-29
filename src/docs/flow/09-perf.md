@@ -7,10 +7,10 @@
 ```mermaid
 flowchart TB
   subgraph 节流点
-    A["panRafId<br/>updatePan → applyPan"]
+    A["panRafId<br/>updatePan → applyPan<br/>每帧插值追赶目标位移"]
     B["customDragRafId<br/>onCustomDragMove → applyCustomDrag"]
     C["geometryRafId<br/>scheduleGeometryRefresh → recomputeMasks"]
-    D["virtualRafId<br/>scheduleVirtualReconcile → reconcileVirtualBlocks"]
+    D["virtualRafId<br/>scheduleVirtualReconcile → runVirtualReconcileFrame<br/>每帧按批挂载/销毁块"]
     E["metricsFrame<br/>scheduleScrollMetrics"]
     F["previewRafId<br/>updateAddPreview → applyAddPreview"]
     G["contentResizeFrame<br/>onContentResize → syncAutoHeight"]
