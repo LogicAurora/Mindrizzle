@@ -1367,6 +1367,9 @@ const cancelToolbarHide = () => {
 const isToolbarEngaged = () =>
   isToolbarMenuOpen.value || isPointerOverTextSelectionToolbar.value || isColorPickerMounted();
 
+// 拖块/手柄拖段落期间 body 带 block-handle-dragging 全局锁，工具栏必须收起且不许重开，否则浮层会盖住拖放落点
+const isBlockDragLocked = () => document.body.classList.contains("block-handle-dragging");
+
 const hideTextSelectionToolbar = () => {
   cancelToolbarHide();
   // 拖动中每条指针事件都会走到这里，已收起时不再写 reactive 触发渲染
@@ -1472,7 +1475,10 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
   // 菜单/取色器等弹层展开时整条工具栏不能消失，否则弹层会跟着被卸载
   if (
     !isEngaged &&
-    (isTextSelectionDragging.value || isTouchTextSelectionActive.value || readOnly.value)
+    (isTextSelectionDragging.value ||
+      isTouchTextSelectionActive.value ||
+      readOnly.value ||
+      isBlockDragLocked())
   ) {
     hideTextSelectionToolbar();
     return;
@@ -1583,6 +1589,11 @@ const onTextSelectionPointerMove = (event: PointerEvent) => {
   if (!event.isTrusted) return;
   // 触摸有独立手势链路，这里只处理鼠标悬停，避免手指抬起后反复计算并抖动收起工具栏
   if (event.pointerType === "touch") return;
+  // 拖块期间工具栏由全局锁收起，这里再算一次只会把它重新打开并盖住落点
+  if (isBlockDragLocked()) {
+    hideTextSelectionToolbar();
+    return;
+  }
   const toolbarVisible = isTextSelectionToolbarVisible.value;
   // 拖动建立选区期间工具栏必然收起，逐条指针事件重算没有意义
   if (event.buttons !== 0 && (toolbarVisible || isTextSelectionDragging.value)) return;
@@ -1649,7 +1660,10 @@ const refreshTextSelectionToolbar = () => {
   // 取色器/菜单展开时，焦点移进控件会让 DOM 选区折叠，此时不能拿"在拖动/触摸中"去收工具栏
   if (
     !isToolbarEngaged() &&
-    (isTextSelectionDragging.value || isTouchTextSelectionActive.value || readOnly.value)
+    (isTextSelectionDragging.value ||
+      isTouchTextSelectionActive.value ||
+      readOnly.value ||
+      isBlockDragLocked())
   ) {
     hideTextSelectionToolbar();
     return;

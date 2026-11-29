@@ -185,7 +185,9 @@ export function useBlockDrag(options: {
     if (!v || !block || !node) return;
     e.preventDefault();
     e.stopPropagation();
-    // preventDefault 会吞掉兼容 mousedown，选区工具栏只能靠这个事件主动收起，否则它会挡住拖放落点
+    // 抓段落时画布不参与，先上全局锁：工具栏刷新逻辑靠它判断，再派事件把已展开的工具栏与手柄收掉
+    document.body.classList.add("block-handle-dragging");
+    // preventDefault 会吞掉兼容 mousedown，已展开的选区工具栏只能靠这个事件主动收起
     window.dispatchEvent(new CustomEvent("Mindrizzle:block-drag-start"));
     // 与点击手柄一致：拖拽也应选中该块
     try {
@@ -203,8 +205,6 @@ export function useBlockDrag(options: {
     };
     active = true;
     isDragging.value = true;
-    // 跨编辑器全局抑制 popup/高亮
-    document.body.classList.add("block-handle-dragging");
     suppressUI();
     createGhost(node, e.clientX, e.clientY);
     lastX = e.clientX;

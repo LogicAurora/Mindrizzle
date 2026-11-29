@@ -59,8 +59,8 @@ flowchart TD
 ```
 
 > `document.body.classList.contains('block-handle-dragging')` 是跨编辑器抑制 UI 的**全局 lock**。
-> 编辑器内行拖拽（`useBlockDrag`）的起手 `pointerdown.prevent` 不派发兼容 `mousedown`，所以另派 `Mindrizzle:block-drag-start`，
-> 由富文本块收起选区工具栏与触摸手柄，避免浮层盖住拖放落点。
+> 编辑器内行拖拽（`useBlockDrag`）的起手 `pointerdown.prevent` 不派发兼容 `mousedown`，所以先上这把锁、再派 `Mindrizzle:block-drag-start`，
+> 由富文本块收起选区工具栏与触摸手柄；拖拽期间的 `selectionchange` / `pointermove` 也读这把锁，不再重开工具栏。
 
 ## 图 7.3b 平移画布时收起 popup
 
