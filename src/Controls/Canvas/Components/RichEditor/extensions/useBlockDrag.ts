@@ -50,11 +50,14 @@ export function useBlockDrag(options: {
   let indicatorEl: HTMLElement | null = null;
   // 落点/指示器计算较重，所以用 rAF 合并到每帧一次
   let rafId = 0;
+  let fallbackId = 0;
   let lastX = 0;
   let lastY = 0;
   let needsIndicator = false;
   const SCROLL_EDGE = 48;
   const SCROLL_MAX_SPEED = 28;
+  // 嵌入型浏览器（如 VS Code 内置预览）不派发 rAF，帧循环会整体停摆、落点线永远不更新，所以补一个定时器兜底
+  const FRAME_FALLBACK_MS = 40;
 
   function editorOfPm(pm: HTMLElement): Editor | null {
     let comp = (pm as any).__vueParentComponent;
@@ -159,11 +162,24 @@ export function useBlockDrag(options: {
 
   // 每帧重算会卡顿，所以自动滚动/平移每帧检查，落点/指示器仅在鼠标移动或内容滚动时重算
   function ensureDragLoop() {
-    if (rafId) return;
-    rafId = requestAnimationFrame(dragLoop);
+    if (rafId || fallbackId) return;
+    rafId = requestAnimationFrame(() => runDragFrame(true));
+    fallbackId = window.setTimeout(() => runDragFrame(false), FRAME_FALLBACK_MS);
   }
-  function dragLoop() {
-    rafId = 0;
+  function runDragFrame(fromRaf: boolean) {
+    if (fromRaf) {
+      rafId = 0;
+      if (fallbackId) {
+        clearTimeout(fallbackId);
+        fallbackId = 0;
+      }
+    } else {
+      fallbackId = 0;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
     if (!active || !source) return;
     // 本帧只解析一次鼠标下的编辑器
     const hit = resolveEditorHit(lastX, lastY);
@@ -209,6 +225,8 @@ export function useBlockDrag(options: {
     createGhost(node, e.clientX, e.clientY);
     lastX = e.clientX;
     lastY = e.clientY;
+    // 拖拽起手就先画一次落点，不必等第一次移动
+    needsIndicator = true;
     ensureDragLoop();
     // 部分环境 mouse.down 后不派发 mousemove，所以同时监听 pointermove；hover 自解析会 stopPropagation，所以用捕获阶段
     window.addEventListener("pointermove", onDragMove, true);
@@ -319,6 +337,10 @@ export function useBlockDrag(options: {
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
+    }
+    if (fallbackId) {
+      clearTimeout(fallbackId);
+      fallbackId = 0;
     }
     isDragging.value = false;
     document.body.classList.remove("block-handle-dragging");

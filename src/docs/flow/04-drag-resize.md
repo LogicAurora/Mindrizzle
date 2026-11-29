@@ -122,7 +122,7 @@ flowchart TD
   B --> C["source = {editor, node, from, to}"]
   C --> D["createGhost 跟随鼠标"]
   D --> E["挂 pointermove/mouseup（捕获）"]
-  E --> F["dragLoop（rAF）"]
+  E --> F["dragLoop（rAF + 定时器兜底）"]
   F --> G["resolveEditorHit(x, y)"]
   G --> H["autoScroll 块内滚动"]
   H --> I["panCanvas 画布平移"]
@@ -143,6 +143,7 @@ flowchart TD
 > 拖拽起手的 `pointerdown.prevent` 会吞掉兼容 `mousedown`，所以选区工具栏由 `Mindrizzle:block-drag-start` 主动收起；
 > 仅收起一次不够：`selectionchange` 与拖拽中的 `pointermove` 会把工具栏重新打开，故整个拖拽期间靠 body 的 `block-handle-dragging` 全局锁拦住所有重开路径；
 > `resolveEditorHit` / `resolveDropAnchor` 用 `elementsFromPoint` 穿透工具栏、选区手柄等浮层取下方元素，否则落点会停在浮层上并退回文档末尾。
+> 帧循环不能只靠 rAF：嵌入型浏览器（VS Code 内置预览）不派发 rAF，循环会停摆、落点线永不更新且自动滚动/平移失效，故用 `FRAME_FALLBACK_MS` 定时器兜底，rAF 正常时由它抢先并清掉定时器。
 
 ## 维护提示
 
