@@ -2353,7 +2353,8 @@ const snapResizeEdges = (handle: string, rect: Rect, c: Required<ResizeConstrain
   const xs: number[] = [];
   const ys: number[] = [];
   state.items.forEach((other) => {
-    if (other.uuid === resizeSession?.uuid) return;
+    // 联结块的共享边每帧被 propagateLinkedEdges 跟着被拖边走，若纳入吸附会把被拖边拉回上一帧、拖不动
+    if (other.uuid === resizeSession?.uuid || resizeSession?.starts.has(other.uuid)) return;
     const o = layoutOf(other);
     xs.push(o.x, o.x + o.w, o.x + o.w / 2);
     ys.push(o.y, o.y + o.h, o.y + o.h / 2);
@@ -2379,8 +2380,8 @@ const snapResizeEdges = (handle: string, rect: Rect, c: Required<ResizeConstrain
   return out;
 };
 
-// autoPan 滚动时贴底联结块会被钉屏压缩，所以滚动期间冻结联结传播
-const applyResizeLayout = (item: CanvasItem, propagate: boolean) => {
+// 联结传播每帧都做：冻结会让联结块在自动平移期间失去贴合、松手才补跳
+const applyResizeLayout = (item: CanvasItem) => {
   const rs = resizeSession;
   if (!rs) return;
   const final = applyPanCorrection(
@@ -2401,17 +2402,17 @@ const applyResizeLayout = (item: CanvasItem, propagate: boolean) => {
   layout.y = Math.round(snapped.y);
   layout.w = Math.round(snapped.w);
   layout.h = Math.round(snapped.h);
-  if (propagate) syncLinkedEdges(item, snapped.x, snapped.y, snapped.w, snapped.h);
+  syncLinkedEdges(item, snapped.x, snapped.y, snapped.w, snapped.h);
   // resize 全走纯 layout 写入，而块内尺寸必须即时重排，所以每帧显式刷新
   markLayoutDirty();
 };
 
-// autoPan 时鼠标可能停住，所以在 rAF 循环内补偿被拖块并冻结联结传播
+// autoPan 时鼠标可能停住，所以在 rAF 循环内补偿被拖块并同步联结传播
 const compensateResizeAutoPan = () => {
   const rs = resizeSession;
   if (!rs) return;
   const item = state.items.find((it) => it.uuid === rs.uuid);
-  if (item) applyResizeLayout(item, false);
+  if (item) applyResizeLayout(item);
 };
 
 const clampVal = (v: number, min: number, max: number | null) => {
@@ -2568,9 +2569,7 @@ const onResizing = (item: CanvasItem, x: number, y: number, w: number, h: number
   const rs = resizeSession;
   if (!rs || rs.uuid !== item.uuid) return;
   rs.lastBase = { x, y, w, h };
-  // 用会话累计 pan 变化判定会让 B 永久冻结，所以用实时是否在滚动判定
-  const { vx: rx, vy: ry } = restrictedPanVelocity();
-  applyResizeLayout(item, rx === 0 && ry === 0);
+  applyResizeLayout(item);
   startAutoPan();
 };
 
@@ -2578,9 +2577,9 @@ const onResizeStop = (item: CanvasItem, x: number, y: number, w: number, h: numb
   const rs = resizeSession;
   if (rs && rs.uuid === item.uuid) {
     rs.lastBase = { x, y, w, h };
-    // 松手瞬间就要恢复联结传播，所以先停 autoPan 再落位
+    // 先停 autoPan 再落位，避免落位后又被补偿一帧
     stopAutoPan();
-    applyResizeLayout(item, true);
+    applyResizeLayout(item);
   } else {
     const layout = layoutOf(item);
     layout.x = Math.round(x);

@@ -62,20 +62,17 @@ flowchart TD
   B --> C["resizeSession = {uuid, handle, starts, lastBase, panStart}"]
   C --> D["onResizing(item, x, y, w, h)"]
   D --> E["rs.lastBase = {x, y, w, h}"]
-  E --> F["restrictedPanVelocity()"]
-  F --> G["applyResizeLayout(item, propagate)"]
+  E --> G["applyResizeLayout(item)"]
   G --> H["applyPanCorrection<br/>按 dpX/dpY 补偿"]
-  H --> I["snapResizeEdges<br/>吸附边/中线"]
+  H --> I["snapResizeEdges<br/>吸附未联结块的边/中线"]
   I --> J["写 layout + markLayoutDirty"]
-  J --> K{"propagate?"}
-  K -->|是| L["syncLinkedEdges"]
-  K -->|否| M["冻结传播"]
+  J --> L["syncLinkedEdges（每帧）"]
   L --> N["propagateLinkedEdges BFS"]
   N --> O["分维传播（seenX / seenY）"]
   O --> P["写回 layout"]
   P --> Q["onResizeStop"]
   Q --> R["stopAutoPan()"]
-  R --> S["applyResizeLayout(item, true)"]
+  R --> S["applyResizeLayout(item)"]
   S --> T["resizeSession = null"]
   T --> U["pruneDetachedLinks<br/>剔除已不贴合的链接"]
   U --> V["recomputeMasks()"]
@@ -110,6 +107,9 @@ flowchart TD
   R --> S["返回 changedIds"]
 ```
 
+> `snapResizeEdges` 必须跳过联结群：它们的共享边每帧被传播跟随被拖边，纳入吸附会把被拖边每帧拉回上一帧（zoom 越大容差折算的视觉距离越大，越拖不动）。
+> 联结传播每帧都做（含 autoPan 的 rAF 补偿帧），冻结会让联结块在自动平移期间脱离贴合、松手才补跳。
+>
 > 分维 BFS 的关键：`seenX` / `seenY` 独立标记，避免交叉轴被反复拉走。
 > 不可变轴（`widthChangableOf` / `heightChangableOf` 为 `false`）的块在该轴只平移贴合，尺寸重算会被冻结。
 

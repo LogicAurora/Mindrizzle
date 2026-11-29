@@ -104,6 +104,9 @@ flowchart TD
   Q --> B
 ```
 
+> resize 会话下 `compensateResizeAutoPan()` 每帧按累计 pan 重算被拖块，并同步做联结传播，
+> 联结块不会等到松手才补尺寸（详见 04 图 4.3）。
+
 ## abortSessions
 
 `window` 的 `blur` / `pointercancel` 会触发 `abortSessions()`，统一重置：
