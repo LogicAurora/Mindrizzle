@@ -18,7 +18,7 @@
       }"
       @mousedown.stop
     >
-      <ProseKit style="overflow: visible" :editor="editor">
+      <ProseKit :editor="editor">
         <div class="editor-scroll-shell">
           <div ref="scrollRef" class="editor-scroll" @scroll="onEditorScroll">
             <div
@@ -232,9 +232,10 @@ import { error as logError } from "@tauri-apps/plugin-log";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useRouter } from "vue-router";
 
-import { defineExtension } from "./extension.ts";
+import { richTextExtension } from "./extension.ts";
 import { createEditor, NodeJSON } from "@prosekit/core";
 import { useTextSelectionHighlight } from "./extensions/useTextSelectionHighlight.ts";
+import { bindEditorGlobalEvent } from "./extensions/editorGlobalEvents.ts";
 import { TextSelection } from "prosekit/pm/state";
 import { isFontSizeOption, type FontSizeOption } from "./extensions/font-size.ts";
 import {
@@ -292,8 +293,7 @@ const onAutoHeightToggle = (value: unknown) => {
   props.base.handlers.updateConfig({ autoHeight: !!value });
 };
 
-const extension = defineExtension();
-const editor = createEditor({ extension });
+const editor = createEditor({ extension: richTextExtension });
 const selectionToolbarState = shallowRef(editor.state);
 const editorMount = ref<HTMLDivElement>();
 const wrapperRef = ref<HTMLDivElement>();
@@ -1390,55 +1390,22 @@ const scheduleToolbarHide = () => {
   }, TOOLBAR_HIDE_DELAY_MS);
 };
 
-const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow = false) => {
-  if (pendingApply.value) {
-    hideTextSelectionToolbar();
-    return;
-  }
-  if (editorMounted) selectionToolbarState.value = editor.state;
-  if (event) {
-    toolbarPointer.x = event.clientX;
-    toolbarPointer.y = event.clientY;
-    isPointerOverTextSelectionToolbar.value =
-      event.target instanceof Element &&
-      event.target.closest(".text-selection-toolbar, .text-selection-color-picker") !== null;
-  }
-  // 菜单/取色器等弹层展开时整条工具栏不能消失，否则弹层会跟着被卸载
-  if (
-    !isToolbarEngaged() &&
-    (isTextSelectionDragging.value || isTouchTextSelectionActive.value || readOnly.value)
-  ) {
-    hideTextSelectionToolbar();
-    return;
-  }
-  const range = selectionRangeInsideEditor();
-  const canvas = editorMounted ? (editor.view.dom.closest(".canvas") as HTMLElement | null) : null;
-  if (!canvas || !Number.isFinite(toolbarPointer.x) || !Number.isFinite(toolbarPointer.y)) {
-    hideTextSelectionToolbar();
-    return;
-  }
-  if (!range) {
-    if (isToolbarEngaged()) return;
-    hideTextSelectionToolbar();
-    return;
-  }
-  selectionToolbarState.value = editor.state;
-  const view = editor.view;
-  const selectionRects = Array.from(range.getClientRects()).filter(
-    (rect) => rect.width > 0 && rect.height > 0,
-  );
-  const canvasContainer = view.dom.closest(".canvas-container") as HTMLElement | null;
-  if (!selectionRects.length || !canvasContainer) {
-    if (isToolbarEngaged()) return;
-    hideTextSelectionToolbar();
-    return;
-  }
+interface ToolbarPlacement {
+  position: { left: number; top: number };
+  isBelowSelection: boolean;
+}
+
+// 选区首/末行与视口剩余空间决定工具栏落点：先选放得下的一侧，再水平夹进视口边距
+const computeToolbarPlacement = (input: {
+  view: any;
+  selectionRects: DOMRect[];
+  canvasRect: DOMRect;
+  viewportRect: DOMRect;
+  toolbarRect?: DOMRect;
+}): ToolbarPlacement => {
+  const { view, selectionRects, canvasRect, viewportRect, toolbarRect } = input;
   const firstRect = selectionRects[0];
   const lastRect = selectionRects[selectionRects.length - 1];
-  const canvasRect = canvas.getBoundingClientRect();
-  const viewportRect = canvasContainer.getBoundingClientRect();
-  const toolbar = canvasContainer.querySelector(".text-selection-toolbar");
-  const toolbarRect = toolbar?.getBoundingClientRect();
   const toolbarHeight = layoutToViewportSize(
     view,
     toolbarRect?.height || TEXT_SELECTION_TOOLBAR_HEIGHT,
@@ -1454,9 +1421,9 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
   // 手机端工具栏较高，一侧放不下时优先选放得下的一侧，避免顶部/底部溢出视口
   const fitsAbove = availableAbove >= toolbarHeight + TEXT_SELECTION_TOOLBAR_GAP;
   const fitsBelow = availableBelow >= toolbarHeight + TEXT_SELECTION_TOOLBAR_GAP;
-  const belowSelection = fitsAbove ? false : fitsBelow ? true : availableBelow > availableAbove;
-  const anchorRect = belowSelection ? lastRect : firstRect;
-  const localTop = (belowSelection ? anchorRect.bottom : anchorRect.top) - canvasRect.top;
+  const isBelowSelection = fitsAbove ? false : fitsBelow ? true : availableBelow > availableAbove;
+  const anchorRect = isBelowSelection ? lastRect : firstRect;
+  const localTop = (isBelowSelection ? anchorRect.bottom : anchorRect.top) - canvasRect.top;
   const anchorCenterX = anchorRect.left + anchorRect.width / 2;
   const anchorCenterVisual = layoutToViewportX(view, anchorCenterX);
   const maxHalfWidth = Math.max(
@@ -1469,12 +1436,82 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
   const toolbarCenterX = Math.min(Math.max(anchorCenterVisual, minCenterX), maxCenterX);
   const adjustedAnchorX =
     anchorCenterX + viewportToLayout(view, toolbarCenterX - anchorCenterVisual);
-  toolbarPosition.value = {
-    left: layoutToCanvasCss(view, adjustedAnchorX - canvasRect.left),
-    top: layoutToCanvasCss(view, localTop),
+  return {
+    position: {
+      left: layoutToCanvasCss(view, adjustedAnchorX - canvasRect.left),
+      top: layoutToCanvasCss(view, localTop),
+    },
+    isBelowSelection,
   };
-  isToolbarBelowSelection.value = belowSelection;
-  if (isToolbarEngaged()) {
+};
+
+const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow = false) => {
+  if (pendingApply.value) {
+    hideTextSelectionToolbar();
+    return;
+  }
+  if (editorMounted) selectionToolbarState.value = editor.state;
+  if (event) {
+    toolbarPointer.x = event.clientX;
+    toolbarPointer.y = event.clientY;
+    isPointerOverTextSelectionToolbar.value =
+      event.target instanceof Element &&
+      event.target.closest(".text-selection-toolbar, .text-selection-color-picker") !== null;
+  }
+  const isEngaged = isToolbarEngaged();
+  // 菜单/取色器等弹层展开时整条工具栏不能消失，否则弹层会跟着被卸载
+  if (
+    !isEngaged &&
+    (isTextSelectionDragging.value || isTouchTextSelectionActive.value || readOnly.value)
+  ) {
+    hideTextSelectionToolbar();
+    return;
+  }
+  // 没有选区就到此为止：后面的 getBoundingClientRect / getClientRects 都是强制布局
+  const range = selectionRangeInsideEditor();
+  if (!range) {
+    if (isEngaged) return;
+    hideTextSelectionToolbar();
+    return;
+  }
+  const view = editor.view;
+  const canvas = view.dom.closest(".canvas") as HTMLElement | null;
+  const canvasContainer = view.dom.closest(".canvas-container") as HTMLElement | null;
+  if (
+    !canvas ||
+    !canvasContainer ||
+    !Number.isFinite(toolbarPointer.x) ||
+    !Number.isFinite(toolbarPointer.y)
+  ) {
+    hideTextSelectionToolbar();
+    return;
+  }
+  const selectionRects = Array.from(range.getClientRects()).filter(
+    (rect) => rect.width > 0 && rect.height > 0,
+  );
+  if (!selectionRects.length) {
+    if (isEngaged) return;
+    hideTextSelectionToolbar();
+    return;
+  }
+  const toolbar = canvasContainer.querySelector(".text-selection-toolbar");
+  const { position, isBelowSelection } = computeToolbarPlacement({
+    view,
+    selectionRects,
+    canvasRect: canvas.getBoundingClientRect(),
+    viewportRect: canvasContainer.getBoundingClientRect(),
+    toolbarRect: toolbar?.getBoundingClientRect(),
+  });
+  // 工具栏不可见时不写位置：悬停/拖拽的每条 pointermove 都会新建对象，白触发一次重渲染
+  const applyPlacement = () => {
+    const current = toolbarPosition.value;
+    if (current.left !== position.left || current.top !== position.top) {
+      toolbarPosition.value = position;
+    }
+    isToolbarBelowSelection.value = isBelowSelection;
+  };
+  if (isEngaged) {
+    applyPlacement();
     cancelToolbarHide();
     return;
   }
@@ -1496,10 +1533,13 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
       );
     });
   if (!isPointerOverSelection && !forceShow) {
+    // 已展开时要跟随指针刷新位置，已收起则整段跳过 reactive 写入
+    if (isTextSelectionToolbarVisible.value) applyPlacement();
     // 松手点常在选区外一像素，且选区/内容刷新时指针也可能落在矩形外，只有悬停移开才收起
     if (event && event.type !== "mouseup") scheduleToolbarHide();
     return;
   }
+  applyPlacement();
   cancelToolbarHide();
   isTextSelectionToolbarVisible.value = true;
 };
@@ -1508,6 +1548,9 @@ const updateTextSelectionToolbar = (event?: MouseEvent | PointerEvent, forceShow
 const isTextSelectionOverlayTarget = (target: EventTarget | null): boolean =>
   target instanceof Element &&
   !!target.closest(".text-selection-toolbar, .text-selection-color-picker, .text-selection-handle");
+
+const isEventTargetInEditor = (target: EventTarget | null): boolean =>
+  target instanceof Node && !!editorDom?.contains(target);
 
 // 取色弹层挂载期间工具栏必须常驻：它随工具栏一起卸载，且触摸端没有 hover 用来重算交互态
 const isColorPickerMounted = () => document.querySelector(".text-selection-color-picker") !== null;
@@ -1530,8 +1573,28 @@ const onTextSelectionPointerMove = (event: PointerEvent) => {
   if (!event.isTrusted) return;
   // 触摸有独立手势链路，这里只处理鼠标悬停，避免手指抬起后反复计算并抖动收起工具栏
   if (event.pointerType === "touch") return;
-  if (event.buttons !== 0 && isTextSelectionToolbarVisible.value) return;
-  updateTextSelectionToolbar(event);
+  const toolbarVisible = isTextSelectionToolbarVisible.value;
+  // 拖动建立选区期间工具栏必然收起，逐条指针事件重算没有意义
+  if (event.buttons !== 0 && (toolbarVisible || isTextSelectionDragging.value)) return;
+  if (isEventTargetInEditor(event.target)) {
+    // 工具栏未显示且编辑器里没有文本选区时，指针移动没有任何可更新的内容
+    if (!toolbarVisible && (!editorMounted || !isSelectionInsideEditor())) return;
+    updateTextSelectionToolbar(event);
+    return;
+  }
+  // 工具栏未显示时不存在可悬停的浮层，指针离开本块即无事可做
+  if (!toolbarVisible) return;
+  // 停在工具栏/弹层上要继续走完整更新，否则只需按延迟收起（位置相对画布、无需重算）
+  if (isTextSelectionOverlayTarget(event.target)) {
+    updateTextSelectionToolbar(event);
+    return;
+  }
+  toolbarPointer.x = event.clientX;
+  toolbarPointer.y = event.clientY;
+  isPointerOverTextSelectionToolbar.value = false;
+  // 菜单/取色器展开时工具栏必须常驻，否则弹层会跟着卸载
+  if (isToolbarEngaged()) return;
+  scheduleToolbarHide();
 };
 
 const onTouchTextSelectionContextMenu = (event: MouseEvent) => {
@@ -1565,6 +1628,14 @@ const onPointerEnd = () => {
 };
 
 const refreshTextSelectionToolbar = () => {
+  // 选区与本块无关且没有浮层要收时直接返回，否则全局 selectionchange 会让每个块都做一遍布局查询
+  if (
+    !isTextSelectionToolbarVisible.value &&
+    !isTouchSelectionHandlesVisible.value &&
+    !isTouchSelectionRangePreferred.value &&
+    !isSelectionInsideEditor()
+  )
+    return;
   // 取色器/菜单展开时，焦点移进控件会让 DOM 选区折叠，此时不能拿"在拖动/触摸中"去收工具栏
   if (
     !isToolbarEngaged() &&
@@ -1803,7 +1874,16 @@ const openApplyOverlay = async (rect: DOMRect) => {
 };
 
 const onSelectionMouseUp = (event: MouseEvent) => {
+  const wasDragging = isTextSelectionDragging.value;
   isTextSelectionDragging.value = false;
+  // 与选区无关的 mouseup（点在空白/别的块上）不必逐个块做布局测量
+  if (
+    !wasDragging &&
+    !isTextSelectionToolbarVisible.value &&
+    !formatArmed &&
+    !isEventTargetInEditor(event.target)
+  )
+    return;
   updateTextSelectionToolbar(event);
   if (!showFormatModes.value || pendingApply.value) return;
   // 任何模式（含标题）都必须按住 Alt 完成选区才询问
@@ -1926,6 +2006,132 @@ const onCanvasTransform = (e: Event) => {
   });
 };
 
+let unbindGlobal: Array<() => void> = [];
+
+// 每块各挂一份 window/document 监听会让事件随块数线性劣化，所以走共享派发：只派给归属块，或本块正处于交互态时
+const isSelectionUiActive = () =>
+  isTextSelectionToolbarVisible.value ||
+  isTouchSelectionHandlesVisible.value ||
+  isTouchSelectionRangePreferred.value ||
+  textSelectionRects.value.length > 0;
+
+function bindPointerListeners(): Array<() => void> {
+  const dom = () => editorDom;
+  const capture = { capture: true };
+  return [
+    bindEditorGlobalEvent(
+      window,
+      "mousedown",
+      {
+        dom,
+        isActive: () => isTextSelectionToolbarVisible.value,
+        onEvent: onTextSelectionMouseDown,
+      },
+      capture,
+    ),
+    bindEditorGlobalEvent(
+      window,
+      "pointerdown",
+      {
+        dom,
+        isActive: () => isTouchPointerOnEditor.value || isTouchSelectionHandlesVisible.value,
+        onEvent: onTouchSelectionPointerDown,
+      },
+      capture,
+    ),
+    bindEditorGlobalEvent(
+      window,
+      "pointerup",
+      {
+        dom,
+        isActive: () => isTextSelectionDragging.value || isTouchPointerOnEditor.value,
+        onEvent: onPointerEnd,
+      },
+      capture,
+    ),
+    bindEditorGlobalEvent(
+      window,
+      "pointercancel",
+      {
+        dom,
+        isActive: () => isTextSelectionDragging.value || isTouchPointerOnEditor.value,
+        onEvent: onPointerEnd,
+      },
+      capture,
+    ),
+    bindEditorGlobalEvent(
+      window,
+      "pointermove",
+      {
+        dom,
+        isActive: () => isTextSelectionToolbarVisible.value,
+        onEvent: onTextSelectionPointerMove,
+      },
+      capture,
+    ),
+    bindEditorGlobalEvent(
+      window,
+      "contextmenu",
+      {
+        dom,
+        isActive: () => isTouchTextSelectionActive.value || isTouchSelectionRangePreferred.value,
+        onEvent: onTouchTextSelectionContextMenu,
+      },
+      capture,
+    ),
+    bindEditorGlobalEvent(window, "mouseup", {
+      dom,
+      isActive: () =>
+        isTextSelectionDragging.value || isTextSelectionToolbarVisible.value || formatArmed,
+      onEvent: onSelectionMouseUp,
+    }),
+  ];
+}
+
+function bindLifecycleListeners(): Array<() => void> {
+  const dom = () => editorDom;
+  const toolbar = {
+    dom,
+    isActive: isSelectionUiActive,
+    onEvent: scheduleRefreshTextSelectionToolbar,
+  };
+  // 移动端键盘弹出改的是 visualViewport，window.resize 不一定触发，工具栏与手柄要跟着重排
+  const visualViewport = window.visualViewport ?? window;
+  return [
+    bindEditorGlobalEvent(window, "Mindrizzle:canvas-transform", {
+      dom,
+      isActive: () => autoHeight.value || isSelectionUiActive(),
+      onEvent: onCanvasTransform,
+    }),
+    bindEditorGlobalEvent(window, "keydown", {
+      dom,
+      isActive: () => props.base.active === true,
+      onEvent: onAltKeyDown,
+    }),
+    bindEditorGlobalEvent(window, "keyup", {
+      dom,
+      isActive: () => props.base.active === true,
+      onEvent: onAltKeyUp,
+    }),
+    bindEditorGlobalEvent(window, "Mindrizzle:rich-text-context-format", {
+      dom,
+      isActive: () => showFormatModes.value,
+      onEvent: onRichTextContextFormat,
+    }),
+    bindEditorGlobalEvent(document, "selectionchange", toolbar),
+    bindEditorGlobalEvent(visualViewport, "resize", toolbar, { passive: true }),
+    bindEditorGlobalEvent(window, "resize", {
+      dom,
+      isActive: () => pendingApply.value,
+      onEvent: keepApplyCardInViewport,
+    }),
+  ];
+}
+
+function bindGlobalListeners(): Array<() => void> {
+  return [...bindPointerListeners(), ...bindLifecycleListeners()];
+}
+
 onMounted(() => {
   // 插入组件只撑大内容容器、不改 .editor-scroll 自身盒子，所以须一并观测 editorMount
   const observer = new ResizeObserver(onContentResize);
@@ -1946,24 +2152,7 @@ onMounted(() => {
       syncAutoHeight();
     });
   }
-  window.addEventListener("Mindrizzle:canvas-transform", onCanvasTransform);
-  window.addEventListener("keydown", onAltKeyDown);
-  window.addEventListener("keyup", onAltKeyUp);
-  window.addEventListener("mousedown", onTextSelectionMouseDown, true);
-  window.addEventListener("pointerdown", onTouchSelectionPointerDown, true);
-  window.addEventListener("pointerup", onPointerEnd, true);
-  window.addEventListener("pointercancel", onPointerEnd, true);
-  window.addEventListener("pointermove", onTextSelectionPointerMove, true);
-  window.addEventListener("contextmenu", onTouchTextSelectionContextMenu, true);
-  window.addEventListener("mouseup", onSelectionMouseUp);
-  window.addEventListener("Mindrizzle:rich-text-context-format", onRichTextContextFormat);
-  document.addEventListener("selectionchange", scheduleRefreshTextSelectionToolbar);
-  // 移动端键盘弹出改的是 visualViewport，window.resize 不一定触发，工具栏与手柄要跟着重排
-  window.visualViewport?.addEventListener("resize", scheduleRefreshTextSelectionToolbar, {
-    passive: true,
-  });
-  window.addEventListener("resize", keepApplyCardInViewport);
-  window.addEventListener("resize", scheduleRefreshTextSelectionToolbar, { passive: true });
+  unbindGlobal = bindGlobalListeners();
   onUnmounted(() => observer.disconnect());
 });
 
@@ -1992,21 +2181,8 @@ onUnmounted(() => {
   editorDom?.removeEventListener("click", onEditorDomClick);
   editorDom = null;
   editor.unmount();
-  window.removeEventListener("Mindrizzle:canvas-transform", onCanvasTransform);
-  window.removeEventListener("keydown", onAltKeyDown);
-  window.removeEventListener("keyup", onAltKeyUp);
-  window.removeEventListener("mousedown", onTextSelectionMouseDown, true);
-  window.removeEventListener("pointerdown", onTouchSelectionPointerDown, true);
-  window.removeEventListener("pointerup", onPointerEnd, true);
-  window.removeEventListener("pointercancel", onPointerEnd, true);
-  window.removeEventListener("pointermove", onTextSelectionPointerMove, true);
-  window.removeEventListener("contextmenu", onTouchTextSelectionContextMenu, true);
-  window.removeEventListener("mouseup", onSelectionMouseUp);
-  window.removeEventListener("Mindrizzle:rich-text-context-format", onRichTextContextFormat);
-  document.removeEventListener("selectionchange", scheduleRefreshTextSelectionToolbar);
-  window.visualViewport?.removeEventListener("resize", scheduleRefreshTextSelectionToolbar);
-  window.removeEventListener("resize", keepApplyCardInViewport);
-  window.removeEventListener("resize", scheduleRefreshTextSelectionToolbar);
+  unbindGlobal.forEach((unbind) => unbind());
+  unbindGlobal = [];
 });
 
 // 开启瞬间按当前内容测一次

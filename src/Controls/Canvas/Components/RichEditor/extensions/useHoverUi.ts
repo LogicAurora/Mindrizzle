@@ -1,6 +1,6 @@
-import { computed, ref, watch, onUnmounted } from 'vue';
-import type { Editor } from '@prosekit/core';
-import type { Ref } from 'vue';
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
+import type { Editor } from "@prosekit/core";
+import type { Ref } from "vue";
 import {
   dispatchBlockHover,
   getBlockEl,
@@ -10,14 +10,15 @@ import {
   getView,
   getVisibleBlockRectInViewport,
   isPointerInsideRect,
-} from './blockHandleUtils';
-import type { HoveredBlock } from './useHoverState';
+} from "./blockHandleUtils";
+import { bindEditorGlobalEvent } from "./editorGlobalEvents";
+import type { HoveredBlock } from "./useHoverState";
 
 export function useHoverUi(options: {
   editor: Editor | null;
   hoveredBlock: Ref<HoveredBlock | null>;
   activeHover: Ref<HoveredBlock | null>;
-  placement: Ref<'left' | 'right' | 'top' | 'bottom'>;
+  placement: Ref<"left" | "right" | "top" | "bottom">;
 }) {
   const { editor, hoveredBlock, activeHover, placement } = options;
   const view = () => getView(editor);
@@ -51,7 +52,7 @@ export function useHoverUi(options: {
   const blockSelected = ref(false);
 
   function currentUuid(): string | null {
-    return (view()?.dom?.closest('.drag-wrapper') as HTMLElement | null)?.dataset.uuid ?? null;
+    return (view()?.dom?.closest(".drag-wrapper") as HTMLElement | null)?.dataset.uuid ?? null;
   }
 
   function onBlockSelectionChange(event: Event) {
@@ -61,11 +62,27 @@ export function useHoverUi(options: {
   }
 
   function syncBlockSelectedFromDom() {
-    const wrapper = view()?.dom?.closest('.drag-wrapper') as HTMLElement | null;
-    blockSelected.value = !!wrapper?.classList.contains('selected');
+    const wrapper = view()?.dom?.closest(".drag-wrapper") as HTMLElement | null;
+    blockSelected.value = !!wrapper?.classList.contains("selected");
   }
 
-  window.addEventListener('Mindrizzle:block-selection', onBlockSelectionChange);
+  // 画布每次 pan/zoom 帧都会重派选中与变换事件，所以只在确实 hover 过的块上解析，否则每帧 N 次 closest
+  let unbindSelection = () => {};
+  let unbindTransform = () => {};
+  onMounted(() => {
+    const entryDom = () => view()?.dom ?? null;
+    unbindSelection = bindEditorGlobalEvent(window, "Mindrizzle:block-selection", {
+      dom: entryDom,
+      // hoveredBlock 退出后仍粘滞（拖拽源要用），拿它当判据会让处理过的块永久参与派发
+      isActive: () => !!activeHover.value || blockSelected.value,
+      onEvent: onBlockSelectionChange,
+    });
+    unbindTransform = bindEditorGlobalEvent(window, "Mindrizzle:canvas-transform", {
+      dom: entryDom,
+      isActive: () => handleVisible.value || !!highlightRect.value,
+      onEvent: onCanvasTransform,
+    });
+  });
 
   const forcedHidden = ref(false);
   const handleVisible = computed(
@@ -73,15 +90,26 @@ export function useHoverUi(options: {
   );
 
   function updateHoverUi() {
-    // 拖拽中 popup/高亮已由 body 类全局隐藏，所以不更新
-    const dragging = document.body.classList.contains('block-handle-dragging');
-    const hover = dragging ? null : handleVisible.value ? activeHover.value : null;
+    // 拖块与平移画布期间 popup/高亮已由 body 类全局隐藏，所以不更新，落定后由 canvas-transform 补算
+    const suppressed =
+      document.body.classList.contains("block-handle-dragging") ||
+      document.body.classList.contains("canvas-panning");
+    const hover = suppressed ? null : handleVisible.value ? activeHover.value : null;
+
+    // popup 不可见时没有任何几何要算，滚动/平移期间直接跳过可免掉逐帧强制布局
+    if (!hover) {
+      highlightRect.value = null;
+      popupShiftPx.value = 0;
+      popupHShiftPx.value = 0;
+      return;
+    }
+
     const editorView = view();
     const scrollEl = getScrollEl(editorView);
 
     // left/right 时 popup 已贴行旁，所以仅退化到 top/bottom 时显示行高亮
     highlightRect.value = null;
-    if (hover && (placement.value === 'top' || placement.value === 'bottom')) {
+    if (placement.value === "top" || placement.value === "bottom") {
       const r = getVisibleBlockRectInViewport(editorView, getBlockEl(editorView, hover.pos));
       if (r) {
         highlightRect.value = {
@@ -97,7 +125,17 @@ export function useHoverUi(options: {
 
     // 仅 placement-right 锚定边受滚动条影响，所以只做水平补偿
     popupHShiftPx.value =
-      placement.value === 'right' && scrollEl ? scrollEl.offsetWidth - scrollEl.clientWidth : 0;
+      placement.value === "right" && scrollEl ? scrollEl.offsetWidth - scrollEl.clientWidth : 0;
+  }
+
+  // scroll 与 canvas-transform 常同帧连发，合并到一帧只做一次几何测量
+  let hoverUiFrame = 0;
+  function scheduleUpdateHoverUi() {
+    if (hoverUiFrame) return;
+    hoverUiFrame = requestAnimationFrame(() => {
+      hoverUiFrame = 0;
+      updateHoverUi();
+    });
   }
 
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -108,7 +146,7 @@ export function useHoverUi(options: {
   function isInteractiveTarget(target: Node | null): boolean {
     const element = target as HTMLElement | null;
     return !!element?.closest?.(
-      '.block-handle-popup, .v-overlay-container, .v-overlay, .v-menu, .v-list',
+      ".block-handle-popup, .v-overlay-container, .v-overlay, .v-menu, .v-list",
     );
   }
 
@@ -165,24 +203,25 @@ export function useHoverUi(options: {
     forcedHidden.value = false;
     updateHoverUi();
   }
-  // 高亮是 fixed 视口定位、需随画布重算，所以监听 MdrCanvas 的画布变换事件（首次 hover 时挂载）
+  // 高亮是 fixed 视口定位、需随画布重算，所以监听 MdrCanvas 的画布变换事件
   function onCanvasTransform() {
-    // 平移中每帧派发，所以无 hover 时跳过可显著减负
-    if (!hoveredBlock.value && !activeHover.value) return;
+    // 平移中 popup/高亮被全局隐藏，落定后还会补派一次事件，期间测量全是白工
+    if (document.body.classList.contains("canvas-panning")) return;
+    // 平移中每帧派发；hoveredBlock 是粘滞的不能当判据，popup 未显示时没有几何要算
+    if (!handleVisible.value && !highlightRect.value) return;
     updateHoverUi();
   }
   function ensureLeaveListener() {
     const dom = view()?.dom;
     if (leaveBound || !dom) return;
     leaveBound = true;
-    window.addEventListener('Mindrizzle:canvas-transform', onCanvasTransform);
-    const wrapper = dom.closest('.editor-wrapper') as HTMLElement | null;
+    const wrapper = dom.closest(".editor-wrapper") as HTMLElement | null;
     if (wrapper) {
       wrapperBoundEl = wrapper;
-      wrapper.addEventListener('pointerleave', onWrapperPointerLeave);
-      wrapper.addEventListener('pointerenter', onWrapperPointerEnter);
-      wrapper.addEventListener('focusin', onWrapperFocusIn);
-      wrapper.addEventListener('focusout', onWrapperFocusOut);
+      wrapper.addEventListener("pointerleave", onWrapperPointerLeave);
+      wrapper.addEventListener("pointerenter", onWrapperPointerEnter);
+      wrapper.addEventListener("focusin", onWrapperFocusIn);
+      wrapper.addEventListener("focusout", onWrapperFocusOut);
       syncBlockSelectedFromDom();
     }
   }
@@ -190,7 +229,7 @@ export function useHoverUi(options: {
     const scrollEl = getScrollEl(view());
     if (scrollBoundEl || !scrollEl) return;
     scrollBoundEl = scrollEl;
-    scrollEl.addEventListener('scroll', updateHoverUi, { passive: true });
+    scrollEl.addEventListener("scroll", scheduleUpdateHoverUi, { passive: true });
   }
 
   // 框选多块时会给无关块弹 handle，所以仅指针仍在最后一次 hover 的块内时重派
@@ -252,8 +291,8 @@ export function useHoverUi(options: {
       clientY: -9999,
       pointerId: 1,
     };
-    dom.dispatchEvent(new PointerEvent('pointermove', emptyPoint));
-    dom.dispatchEvent(new PointerEvent('pointerout', emptyPoint));
+    dom.dispatchEvent(new PointerEvent("pointermove", emptyPoint));
+    dom.dispatchEvent(new PointerEvent("pointerout", emptyPoint));
   }
 
   function suppressUI() {
@@ -267,15 +306,15 @@ export function useHoverUi(options: {
   onUnmounted(() => {
     stopKeepAlive();
     cancelHide();
-    window.removeEventListener('Mindrizzle:block-selection', onBlockSelectionChange);
-    if (leaveBound) {
-      window.removeEventListener('Mindrizzle:canvas-transform', onCanvasTransform);
-    }
-    wrapperBoundEl?.removeEventListener('pointerleave', onWrapperPointerLeave);
-    wrapperBoundEl?.removeEventListener('pointerenter', onWrapperPointerEnter);
-    wrapperBoundEl?.removeEventListener('focusin', onWrapperFocusIn);
-    wrapperBoundEl?.removeEventListener('focusout', onWrapperFocusOut);
-    scrollBoundEl?.removeEventListener('scroll', updateHoverUi);
+    if (hoverUiFrame) cancelAnimationFrame(hoverUiFrame);
+    hoverUiFrame = 0;
+    unbindSelection();
+    unbindTransform();
+    wrapperBoundEl?.removeEventListener("pointerleave", onWrapperPointerLeave);
+    wrapperBoundEl?.removeEventListener("pointerenter", onWrapperPointerEnter);
+    wrapperBoundEl?.removeEventListener("focusin", onWrapperFocusIn);
+    wrapperBoundEl?.removeEventListener("focusout", onWrapperFocusOut);
+    scrollBoundEl?.removeEventListener("scroll", scheduleUpdateHoverUi);
   });
 
   return {

@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-08 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 02 跨组件契约
 
@@ -121,6 +121,10 @@ flowchart TB
   BH --> BH2
   BH --> MC2
 ```
+
+> `Mindrizzle:canvas-transform` 与 `Mindrizzle:block-selection` 都在每次 pan/zoom 帧重派，
+> 富文本侧的监听统一走 `editorGlobalEvents.ts` 的共享派发（同类事件全局只挂一份，按事件目标反查归属块，只有归属块或处于交互态的块会执行），
+> 不要再往组件里加 `window.addEventListener`，否则开销随块数线性增长。
 
 ### 选择器明细
 

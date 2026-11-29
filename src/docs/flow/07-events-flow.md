@@ -11,9 +11,9 @@ flowchart TD
   A["pan.x/y 或 zoom.value 变化"] --> B["watch 触发（flush: post）"]
   B --> C["invalidateCanvasScaleCache()"]
   C --> D["派发 Mindrizzle:canvas-transform"]
-  D --> E["useHoverState readCanvasZoom"]
-  D --> F["useHoverUi onCanvasTransform"]
-  D --> G["RichTextEditor onCanvasTransform"]
+  D --> E["useHoverState onCanvasTransform<br/>syncCanvasZoom（读缓存）+ refreshPlacement"]
+  D --> F["useHoverUi onCanvasTransform<br/>popup/高亮未显示则提前返回"]
+  D --> G["RichTextEditor onCanvasTransform<br/>仅 autoHeight 或选区交互态时重测"]
   D --> H["block-handle 内部监听"]
   B --> I{"customDrag.active?"}
   I -->|是| J["syncDragDom()"]
@@ -22,13 +22,16 @@ flowchart TD
   B --> M["canvasStyle / dotsStyle 重算"]
 ```
 
+> `Mindrizzle:canvas-transform` 每帧重派，监听方全部经 `editorGlobalEvents.ts` 共享派发：
+> 归属块（按事件目标祖先反查）与 `isActive()` 为真的块才执行，纯平移时不在交互的块零开销。
+
 ## 图 7.2 块选中变化的连锁反应
 
 ```mermaid
 flowchart TD
   A["state.selectedIds 变化"] --> B["watch 触发"]
   B --> C["派发 Mindrizzle:block-selection"]
-  C --> D["useHoverUi onBlockSelectionChange"]
+  C --> D["useHoverUi onBlockSelectionChange<br/>仅 hover 中或已选中的块执行"]
   D --> E["blockSelected 更新"]
   E --> F["handleVisible 重算"]
   F --> G["updateHoverUi"]
@@ -56,6 +59,21 @@ flowchart TD
 ```
 
 > `document.body.classList.contains('block-handle-dragging')` 是跨编辑器抑制 UI 的**全局 lock**。
+
+## 图 7.3b 平移画布时收起 popup
+
+```mermaid
+flowchart TD
+  A["isPanning 变 true"] --> B["body.classList.add('canvas-panning')<br/>CSS 隐藏 .block-handle-popup / 行高亮"]
+  B --> C["useHoverState 跳过 hover 重算与 pointermove 重放"]
+  B --> D["useHoverUi updateHoverUi 直接清空高亮、跳过测量"]
+  E["isPanning 变 false"] --> F["body.classList.remove('canvas-panning')"]
+  F --> G["补派一次 Mindrizzle:canvas-transform"]
+  G --> H["按落定位置重算 placement 与行高亮"]
+```
+
+> 平移中 popup 与行高亮会跟着画布漂移、视觉抖动，所以整段平移都收起，落定后立刻回到最终位置。
+> 同一套 body 类机制也用于拖块（`block-handle-dragging`），消费方只需读 `document.body.classList`。
 
 ## 图 7.4 右侧三态轮盘的滚轮切换
 
@@ -145,7 +163,7 @@ flowchart TD
   M --> N["应用当前 WheelSwitch 模式<br/>停止平移会话"]
 ```
 
-> 工具栏 Teleport 到 `.canvas-floating-layer`，该层与 `.canvas` 同步 pan/zoom 并作为 `.canvas-container` 的同级叠层，使工具栏能压过 SideToolbar；位置由选区和视口空间计算，优先放在不遮挡选区的一侧，一侧放不下时才换到另一侧，并在视口边缘约束水平位置。`selectionchange`、块内滚动、`visualViewport`/window resize、内容重排、画布 zoom 变化都合并到 rAF 后再刷新工具栏与手柄；手势拖动与只读态直接短路隐藏，`hideTextSelectionToolbar` 幂等以免逐事件写 reactive。菜单（标题下拉、字号、字体/背景取色器）展开、指针停在工具栏上，或取色弹层仍挂载时，工具栏一律不收起——工具栏一卸载，取色器会跟着消失。触摸端没有 hover，交互态由 window 捕获阶段的 `pointerdown` 维护：目标落在 `.text-selection-toolbar` / `.text-selection-color-picker` / 选区手柄（含 Teleport 到 `.v-overlay-container` 的弹层）时置为交互中并直接返回，否则点取色弹窗会被当成"点外部"而收起整条工具栏并重置触摸选区。收起只在指针悬停移开时发生：松手点常落在选区外一像素、选区/内容刷新时指针也可能在矩形外，这两类刷新都不触发收起；`isTextSelectionDragging` 在 window 捕获阶段的 `pointerup`/`pointercancel` 兜底复位，避免编辑器内 DOM 被选区更新替换、mouseup 冒泡不到 window 时标记永久为 true 而让工具栏再也弹不出来。段落样式改变后等待渲染及下一帧重新测量选区，避免标题/正文重排后工具栏仍停留在旧位置；工具栏交互期间以 ProseMirror 文档选区作为定位来源，防止控件焦点切换让原生选区矩形过期。画布平移按住指针期间跳过选区几何测量，工具栏随同步变换层合成移动，松手后再刷新定位。入场/离场有淡入缩放过渡，菜单与选区之间有透明 hover 桥接并延迟收起。浮动工具栏按 Office 功能区分组：段落样式、字体切换、字号、颜色与剪贴板各自成组，使用 Vuetify 的紧凑密度和组件布局；字体颜色、背景颜色的名称与其它组一样放在控件下方，取色器弹层打开或应用颜色期间保持工具栏可见。颜色控件保留各自的清除按钮，功能区按可用宽度换行防止溢出。输入控件获得焦点时，选区高亮回退到 ProseMirror 文档选区绘制，避免原生焦点选区替换导致高亮消失。浮动工具栏与右侧 WheelSwitch 的「字号」详情菜单共用 `fontSize` mark；右侧详情首项可移除自定义字号。工具栏新增「对齐」组与「链接」输入行：对齐与右侧 WheelSwitch 的「对齐」详情共用 `textAlign` 属性（左/中/右/两端）；链接只放行 http/https/mailto/tel，裸域名补 `https://`，`javascript:` 等其它协议一律拒绝，编辑态需 Ctrl/Cmd 点击才打开、只读态单击即打开，避免影响落光标。`@` 触发 `MentionMenu`，候选来自标签库与当前工作区便签（便签列表在首次打开菜单时才拉取，排除当前笔记），插入行内原子 `mention` 节点并随文档 JSON 保存；Ctrl/Cmd 点击标签跳到便签集筛选、点击便签经 `useOpenNote` 打开。选区右键按下先进入平移候选，只有松手位移未超过阈值才应用当前 WheelSwitch 样式；拖拽超过阈值时保持原有画布平移行为。左键点击其它位置仍走 ProseMirror 默认折叠选区；但拖选文字时松手落在块外会以起止目标的公共祖先派发 `click`，这不是点空白，MdrCanvas 按 mousedown 起点是否在 `.editor-mount.ProseMirror` 内区分，保留块选中与文本选区。
+> 工具栏 Teleport 到 `.canvas-floating-layer`，该层与 `.canvas` 同步 pan/zoom 并作为 `.canvas-container` 的同级叠层，使工具栏能压过 SideToolbar；位置由选区和视口空间计算，优先放在不遮挡选区的一侧，一侧放不下时才换到另一侧，并在视口边缘约束水平位置。`selectionchange`、块内滚动、`visualViewport`/window resize、内容重排、画布 zoom 变化都合并到 rAF 后再刷新工具栏与手柄；手势拖动与只读态直接短路隐藏，`hideTextSelectionToolbar` 幂等以免逐事件写 reactive。菜单（标题下拉、字号、字体/背景取色器）展开、指针停在工具栏上，或取色弹层仍挂载时，工具栏一律不收起——工具栏一卸载，取色器会跟着消失。触摸端没有 hover，交互态由 window 捕获阶段的 `pointerdown` 维护：目标落在 `.text-selection-toolbar` / `.text-selection-color-picker` / 选区手柄（含 Teleport 到 `.v-overlay-container` 的弹层）时置为交互中并直接返回，否则点取色弹窗会被当成"点外部"而收起整条工具栏并重置触摸选区。共享派发会把归属块的 `pointermove` 派进来，无文本选区或拖选建立选区期间直接短路，工具栏未展开时也不写位置状态，避免每次悬停都触发重渲染；收起只在指针悬停移开时发生：松手点常落在选区外一像素、选区/内容刷新时指针也可能在矩形外，这两类刷新都不触发收起；`isTextSelectionDragging` 在 window 捕获阶段的 `pointerup`/`pointercancel` 兜底复位，避免编辑器内 DOM 被选区更新替换、mouseup 冒泡不到 window 时标记永久为 true 而让工具栏再也弹不出来。段落样式改变后等待渲染及下一帧重新测量选区，避免标题/正文重排后工具栏仍停留在旧位置；工具栏交互期间以 ProseMirror 文档选区作为定位来源，防止控件焦点切换让原生选区矩形过期。画布平移按住指针期间跳过选区几何测量，工具栏随同步变换层合成移动，松手后再刷新定位。入场/离场有淡入缩放过渡，菜单与选区之间有透明 hover 桥接并延迟收起。浮动工具栏按 Office 功能区分组：段落样式、字体切换、字号、颜色与剪贴板各自成组，使用 Vuetify 的紧凑密度和组件布局；字体颜色、背景颜色的名称与其它组一样放在控件下方，取色器弹层打开或应用颜色期间保持工具栏可见。颜色控件保留各自的清除按钮，功能区按可用宽度换行防止溢出。输入控件获得焦点时，选区高亮回退到 ProseMirror 文档选区绘制，避免原生焦点选区替换导致高亮消失。浮动工具栏与右侧 WheelSwitch 的「字号」详情菜单共用 `fontSize` mark；右侧详情首项可移除自定义字号。工具栏新增「对齐」组与「链接」输入行：对齐与右侧 WheelSwitch 的「对齐」详情共用 `textAlign` 属性（左/中/右/两端）；链接只放行 http/https/mailto/tel，裸域名补 `https://`，`javascript:` 等其它协议一律拒绝，编辑态需 Ctrl/Cmd 点击才打开、只读态单击即打开，避免影响落光标。`@` 触发 `MentionMenu`，候选来自标签库与当前工作区便签（便签列表在首次打开菜单时才拉取，排除当前笔记），插入行内原子 `mention` 节点并随文档 JSON 保存；Ctrl/Cmd 点击标签跳到便签集筛选、点击便签经 `useOpenNote` 打开。选区右键按下先进入平移候选，只有松手位移未超过阈值才应用当前 WheelSwitch 样式；拖拽超过阈值时保持原有画布平移行为。左键点击其它位置仍走 ProseMirror 默认折叠选区；但拖选文字时松手落在块外会以起止目标的公共祖先派发 `click`，这不是点空白，MdrCanvas 按 mousedown 起点是否在 `.editor-mount.ProseMirror` 内区分，保留块选中与文本选区。
 
 ## 图 7.5 富文本原子块（插入组件 / 公式块）的键盘与选区
 

@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-10-18 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 11 Workarounds
 
@@ -12,7 +12,7 @@ flowchart TB
   B["ProseKit hover 失效缓冲"] --> B1["clearHoverViaExtension 派发 -9999 伪事件"]
   C["BCR 是否含 zoom 因浏览器而异"] --> C1["getCanvasScale 实测 domScale"]
   D["多编辑器 hover 互相干扰"] --> D1["activeHandleUuid 全局仲裁"]
-  E["跨编辑器全局抑制 UI"] --> E1["document.body.classList<br/>block-handle-dragging"]
+  E["跨编辑器全局抑制 UI"] --> E1["document.body.classList<br/>block-handle-dragging / canvas-panning"]
   F["popup 与块间空隙丢 hover"] --> F1["popup::before 桥接区<br/>syncBridgeGap 实测宽度"]
   G["滚动条被 popup 桥接区吞掉"] --> G1["syncScrollbarHover 手动加 force-hover"]
   H["floating-ui 在 0 尺寸间跳变"] --> H1["ui-hidden 用 visibility/opacity"]

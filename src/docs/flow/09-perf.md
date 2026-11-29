@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-22 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 09 性能：节流与缓存
 
@@ -18,8 +18,25 @@ flowchart TB
     I["rtTargetFrame / rtVisibleFrame<br/>帧内缓存"]
     J["toolbarRefreshFrame / selectionRefreshFrame / handlesRefreshFrame<br/>富文本选区与工具栏"]
     K["fingerDragFrame / handleDragFrame<br/>触摸选文拖动合并"]
+    L["hoverUiFrame<br/>scroll → updateHoverUi"]
   end
 ```
+
+## 图 9.1b 富文本全局事件的共享派发
+
+```mermaid
+flowchart TB
+  A["useHoverState / useHoverUi / useTextSelectionHighlight / RichTextEditor"] --> B["bindEditorGlobalEvent(target, type, entry)"]
+  B --> C["同类事件全局仅一份 addEventListener<br/>（按 target+type+capture 去重）"]
+  D["浏览器派发事件"] --> C
+  C --> E["按事件目标祖先反查归属块<br/>owners: WeakMap<Element, entry[]>"]
+  E --> F["归属块的全部 entry 执行"]
+  E --> G["其余 entry 仅 isActive() 为真时执行"]
+```
+
+> 每个富文本块各挂十几份 `window/document` 监听时，一次 pointermove / selectionchange / pan 帧都要跑 N 遍；
+> 共享派发后事件总数与块数无关，非交互块只付一次 `isActive` 判读。
+> 归属 DOM 在 `onMounted` 时可能还没建立（子组件先于父级 `editor.mount`），所以未解析的 entry 留到首次事件再登记。
 
 ## 图 9.2 缓存表汇总
 
@@ -69,3 +86,5 @@ flowchart LR
 
 - 新增逐帧路径 → 检查是否走 rAF + 是否读 DOM
 - 新增缓存 → 更新图 9.2，并说明失效条件（如 `cachedScrollRect` 仅在手势内有效，起止必清）
+- 新增全局事件监听 → 用 `bindEditorGlobalEvent`，不要 `window.addEventListener`；`isActive` 只写「本块浮层/工具栏正显示」这类真需要无归属派发的条件，别拿粘滞的 `hoveredBlock` 当判据
+- 每块的富文本扩展描述已在 `extension.ts` 里构建一次（`richTextExtension`），不要改回组件内 `defineExtension()`

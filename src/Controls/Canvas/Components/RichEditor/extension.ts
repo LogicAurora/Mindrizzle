@@ -227,6 +227,8 @@ export function defineExtension() {
   );
 }
 export type EditorExtension = ReturnType<typeof defineExtension>;
+// extension 只是不可变的描述，可被多个编辑器共享；每块新建时重跑 union 会明显拖慢块 setup
+export const richTextExtension: EditorExtension = defineExtension();
 // 父组件统一经 editor.commands 命令链调用（含自定义与各扩展命令）且要 IDE 补全，
 // 直接以 createEditor 实例的 commands 推导精确命令类型，而非手写宽泛索引签名
 export type EditorCommands = ReturnType<typeof createEditor<EditorExtension>>["commands"];

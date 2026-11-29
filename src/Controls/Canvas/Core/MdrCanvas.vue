@@ -205,7 +205,7 @@ export type {
   CodeBlockConfig,
   ImageBlockConfig,
   WidgetConfig,
-} from '../Registry/canvasComponents.ts';
+} from "../Registry/canvasComponents.ts";
 </script>
 
 <script setup lang="ts">
@@ -222,9 +222,9 @@ import {
   useId,
   type Component,
   type CSSProperties,
-} from 'vue';
+} from "vue";
 
-import { mdiPaperclip, mdiArrowUp } from '@mdi/js';
+import { mdiPaperclip, mdiArrowUp } from "@mdi/js";
 import {
   CANVAS_COMPONENTS,
   DEFAULT_COMPONENT_KEY,
@@ -237,11 +237,11 @@ import {
   type ComponentController,
   type Rect,
   type WidgetConfig,
-} from '../Registry/canvasComponents.ts';
-import { isMobileDevice } from '../../../utils/device.ts';
-import { blockDefinitionOf, embeddedBlockOf } from '../Sdk/blockRegistry.ts';
-import type { AnyBlockDefinition, BlockEnv } from '../Sdk/block.types.ts';
-import PluginBlockHost from '../Sdk/PluginBlockHost.vue';
+} from "../Registry/canvasComponents.ts";
+import { isMobileDevice } from "../../../utils/device.ts";
+import { blockDefinitionOf, embeddedBlockOf } from "../Sdk/blockRegistry.ts";
+import type { AnyBlockDefinition, BlockEnv } from "../Sdk/block.types.ts";
+import PluginBlockHost from "../Sdk/PluginBlockHost.vue";
 import {
   handleBarStyleOf,
   sideSettingsStyleOf,
@@ -251,17 +251,17 @@ import {
   OUTLINE_PX,
   type EdgeMask,
   type HandlePlacement,
-} from './blockFloatGeometry.ts';
+} from "./blockFloatGeometry.ts";
 import type {
   BlockInteractionHandlers,
   BlockSize,
   CanvasViewData,
-} from './canvasComponentControllers.ts';
-import type { MdrCanvasComponentShellProps } from './MdrCanvasComponentBase.types.ts';
-import type { ResizeConstraints } from '../Registry/resizeConstraints.ts';
-import { Z_LAYER } from './zIndex.ts';
-import AnnotationLayer from './AnnotationLayer.vue';
-import AnnotationToolbar from '../AnnotationToolbar.vue';
+} from "./canvasComponentControllers.ts";
+import type { MdrCanvasComponentShellProps } from "./MdrCanvasComponentBase.types.ts";
+import type { ResizeConstraints } from "../Registry/resizeConstraints.ts";
+import { Z_LAYER } from "./zIndex.ts";
+import AnnotationLayer from "./AnnotationLayer.vue";
+import AnnotationToolbar from "../AnnotationToolbar.vue";
 import {
   DEFAULT_ANNOTATION_COLOR,
   normalizeAnnotations,
@@ -270,9 +270,9 @@ import {
   type AnnotationPatch,
   type AnnotationText,
   type AnnotationTool,
-} from './annotationModel.ts';
-import { isTauri } from '@tauri-apps/api/core';
-import { error as logError } from '@tauri-apps/plugin-log';
+} from "./annotationModel.ts";
+import { isTauri } from "@tauri-apps/api/core";
+import { error as logError } from "@tauri-apps/plugin-log";
 import {
   roundToVisual,
   contentToScreen,
@@ -281,29 +281,29 @@ import {
   type CanvasTransform,
   type Point,
   type ViewportOrigin,
-} from '../../../utils/canvasCoords.ts';
-import { generateBlockUuid } from '../../../utils/blockUuid.ts';
+} from "../../../utils/canvasCoords.ts";
+import { generateBlockUuid } from "../../../utils/blockUuid.ts";
 import type {
   ClipboardBlock,
   ClipboardEntry,
   ClipboardSnapshot,
   ClipboardSource,
-} from '../../../utils/blockClipboard.ts';
-import { copyComponentFiles } from '../../../utils/componentDataStore.ts';
-import { getErrorMessage } from '../../../utils/getErrorMessage.ts';
-import { getCurrentNote } from '../../../utils/noteContext.ts';
+} from "../../../utils/blockClipboard.ts";
+import { copyComponentFiles } from "../../../utils/componentDataStore.ts";
+import { getErrorMessage } from "../../../utils/getErrorMessage.ts";
+import { getCurrentNote } from "../../../utils/noteContext.ts";
 import {
   collectExportThemeVars,
   inlineBlobAssets,
   stripInteractiveLayers,
   syncFormState,
-} from '../../../utils/noteExport/exportAssets.ts';
-import type { ExportBounds, ExportCanvasSnapshot } from '../../../utils/noteExport/types.ts';
+} from "../../../utils/noteExport/exportAssets.ts";
+import type { ExportBounds, ExportCanvasSnapshot } from "../../../utils/noteExport/types.ts";
 import {
   getVisibleBlockRect,
   isFullyVisibleInCanvas,
   invalidateCanvasScaleCache,
-} from '../Components/RichEditor/extensions/blockHandleUtils.ts';
+} from "../Components/RichEditor/extensions/blockHandleUtils.ts";
 
 // #region 编辑模式
 const isEditMode = ref(true);
@@ -353,7 +353,7 @@ const isActive = (id: string): boolean => isEditMode.value && state.selectedIds.
 // #region 批注
 const annotations = ref<AnnotationItem[]>([]);
 const isAnnotationMode = ref(false);
-const annotationTool = ref<AnnotationTool>('pen');
+const annotationTool = ref<AnnotationTool>("pen");
 const annotationColor = ref(DEFAULT_ANNOTATION_COLOR);
 const selectedAnnotationId = ref<string | null>(null);
 
@@ -395,7 +395,7 @@ const updateAnnotation = (item: AnnotationItem) => {
 };
 
 const hasAnnotationConnectors = (): boolean =>
-  annotations.value.some((item) => item.kind === 'connector');
+  annotations.value.some((item) => item.kind === "connector");
 
 const clearAnnotationSelection = () => {
   selectedAnnotationId.value = null;
@@ -422,8 +422,8 @@ const setAnnotationColor = (color: string) => {
 
 // 连接线/文本字段不通用，按类型只合并各自的字段，避免把锚点写进文本框
 const mergeAnnotationPatch = (item: AnnotationItem, patch: AnnotationPatch): AnnotationItem => {
-  if (item.kind === 'stroke') return patch.color ? { ...item, color: patch.color } : item;
-  if (item.kind === 'text') {
+  if (item.kind === "stroke") return patch.color ? { ...item, color: patch.color } : item;
+  if (item.kind === "text") {
     const next: AnnotationText = { ...item };
     if (patch.color !== undefined) next.color = patch.color;
     if (patch.text !== undefined) next.text = patch.text;
@@ -460,7 +460,7 @@ const setAnnotationMode = (enabled: boolean) => {
 const pruneAnnotationConnectors = (removedIds: Set<string>) => {
   const kept = annotations.value.filter(
     (item) =>
-      item.kind !== 'connector' || (!removedIds.has(item.fromUuid) && !removedIds.has(item.toUuid)),
+      item.kind !== "connector" || (!removedIds.has(item.fromUuid) && !removedIds.has(item.toUuid)),
   );
   if (kept.length !== annotations.value.length) annotations.value = kept;
   if (!kept.some((item) => item.id === selectedAnnotationId.value)) clearAnnotationSelection();
@@ -468,7 +468,7 @@ const pruneAnnotationConnectors = (removedIds: Set<string>) => {
 
 const serializeAnnotations = (offsetX: number, offsetY: number) =>
   annotations.value.map((item) => {
-    if (item.kind === 'stroke') {
+    if (item.kind === "stroke") {
       return {
         ...item,
         points: item.points.map((point) => ({
@@ -477,7 +477,7 @@ const serializeAnnotations = (offsetX: number, offsetY: number) =>
         })),
       };
     }
-    if (item.kind === 'text') {
+    if (item.kind === "text") {
       return { ...item, x: Math.round(item.x + offsetX), y: Math.round(item.y + offsetY) };
     }
     return item;
@@ -533,7 +533,7 @@ const rebaseOrigin = (offset: { x: number; y: number }) => {
   });
   // 批注共用块坐标系，重定位时须同步平移，否则批注会与块错位
   annotations.value = annotations.value.map((item) => {
-    if (item.kind === 'stroke') {
+    if (item.kind === "stroke") {
       return {
         ...item,
         points: item.points.map((point) => ({
@@ -542,7 +542,7 @@ const rebaseOrigin = (offset: { x: number; y: number }) => {
         })),
       };
     }
-    if (item.kind === 'text') return { ...item, x: item.x - dx, y: item.y - dy };
+    if (item.kind === "text") return { ...item, x: item.x - dx, y: item.y - dy };
     return item;
   });
   origin.x += dx;
@@ -598,15 +598,33 @@ watch(zoom, (z2) => {
   pan.y = Math.round(pan.y + (h / 2 - (pan.y + origin.y)) * (1 - z2 / z1));
 });
 
+// 平移中 popup/行高亮跟着画布漂移会抖动，所以用 body 类全局隐藏（与 block-handle-dragging 同一套机制）；
+// 落定后补派一次变换事件，让监听方按最终位置立即重算，而不是等用户再动一下
+watch(
+  isPanning,
+  (active) => {
+    document.body.classList.toggle("canvas-panning", active);
+    if (active) return;
+    window.dispatchEvent(
+      new CustomEvent("Mindrizzle:canvas-transform", { detail: { zoom: zoom.value } }),
+    );
+  },
+  { flush: "sync" },
+);
+
 // block-handle 弹层为 fixed 视口定位、需随画布重算，所以 pan/zoom 变化时派发事件（post flush 等变换落到 DOM）
+let canvasMetricsZoom: number | null = null;
 watch(
   () => [pan.x, pan.y, zoom.value],
   () => {
-    // 监听者会立即反查画布缩放系数，须在派发前失效其缓存（否则拿到上一帧的系数）
-    invalidateCanvasScaleCache();
+    // 纯平移不改换算系数，逐帧失效会让每个监听者都重跑 getComputedStyle + 两次 BCR 读取
+    if (canvasMetricsZoom !== zoom.value) {
+      canvasMetricsZoom = zoom.value;
+      invalidateCanvasScaleCache();
+    }
     // pan 纯平移不影响高度，所以仅 zoom 变化需重测
     window.dispatchEvent(
-      new CustomEvent('Mindrizzle:canvas-transform', {
+      new CustomEvent("Mindrizzle:canvas-transform", {
         detail: { zoom: zoom.value },
       }),
     );
@@ -615,14 +633,14 @@ watch(
     // 可见集随平移/缩放变化，所以此处同步重算（延到 rAF 会让快照多留一帧）
     reconcileVirtualBlocks();
   },
-  { flush: 'post' },
+  { flush: "post" },
 );
 
 // 保留 translate 小数，避免 zoom 放大前取整造成画布相对指针偏移
 const canvasStyle = computed<CSSProperties>(() => ({
   zoom: zoom.value,
   transform: `translate(${(pan.x + origin.x) / zoom.value}px, ${(pan.y + origin.y) / zoom.value}px)`,
-  transformOrigin: '0 0',
+  transformOrigin: "0 0",
 }));
 const canvasFloatingLayerStyle = computed<CSSProperties>(() => ({
   ...canvasStyle.value,
@@ -649,8 +667,8 @@ const dotsStyle = computed<CSSProperties>(() => {
 
 const containerStyle = computed<CSSProperties>(() => ({
   // scoped CSS 的 min-height:0 在 v-sheet 上未生效，所以 inline 强制允许收缩（否则溢出处竖向滚动条）
-  minHeight: '0',
-  '--canvas-zoom': zoom.value,
+  minHeight: "0",
+  "--canvas-zoom": zoom.value,
 }));
 // #endregion 点阵背景与容器样式
 
@@ -666,7 +684,7 @@ const mouseScreen = ref({ x: -9999, y: -9999 });
 
 const updateMousePos = (e: MouseEvent | PointerEvent) => {
   const target = e.target as HTMLElement;
-  const isCanvasTarget = target.closest?.('.canvas-container') === canvasContainerRef.value;
+  const isCanvasTarget = target.closest?.(".canvas-container") === canvasContainerRef.value;
   const hasActivePointerSession =
     selectionState.active || customDrag.active || !!resizeSession || panSession.active;
   if (!isCanvasTarget && !hasActivePointerSession) return;
@@ -698,12 +716,12 @@ const restrictResizeAutoPan = (vx: number, vy: number): { vx: number; vy: number
   const hClamped = rs.lastBase.h <= minH + 0.5 || (maxH != null && rs.lastBase.h >= maxH - 0.5);
   // 对角线手柄含两方向，所以水平按 r/l、垂直按 b/t 分别处理
   if (vx) {
-    if (handle.includes('r') && (vx > 0 || wClamped)) vx = 0;
-    else if (handle.includes('l') && (vx < 0 || wClamped)) vx = 0;
+    if (handle.includes("r") && (vx > 0 || wClamped)) vx = 0;
+    else if (handle.includes("l") && (vx < 0 || wClamped)) vx = 0;
   }
   if (vy) {
-    if (handle.includes('b') && (vy > 0 || hClamped)) vy = 0;
-    else if (handle.includes('t') && (vy < 0 || hClamped)) vy = 0;
+    if (handle.includes("b") && (vy > 0 || hClamped)) vy = 0;
+    else if (handle.includes("t") && (vy < 0 || hClamped)) vy = 0;
   }
   return { vx, vy };
 };
@@ -826,7 +844,7 @@ const trackLeftButtonDown = (e: MouseEvent) => {
   if (e.button !== 0) return;
   leftButtonDown = true;
   pressInTextEditor =
-    (e.target as HTMLElement | null)?.closest?.('.editor-mount.ProseMirror') != null;
+    (e.target as HTMLElement | null)?.closest?.(".editor-mount.ProseMirror") != null;
 };
 const trackLeftButtonUp = () => {
   leftButtonDown = false;
@@ -841,14 +859,14 @@ const hasRichTextSelection = (): boolean => {
   return (
     !!selection &&
     !selection.isCollapsed &&
-    !!anchorElement?.closest('.editor-mount.ProseMirror') &&
-    !!focusElement?.closest('.editor-mount.ProseMirror')
+    !!anchorElement?.closest(".editor-mount.ProseMirror") &&
+    !!focusElement?.closest(".editor-mount.ProseMirror")
   );
 };
 
 const dispatchRichTextContextFormat = (): boolean =>
   !window.dispatchEvent(
-    new Event('Mindrizzle:rich-text-context-format', {
+    new Event("Mindrizzle:rich-text-context-format", {
       cancelable: true,
     }),
   );
@@ -856,7 +874,7 @@ const dispatchRichTextContextFormat = (): boolean =>
 // 容器监听会随重挂载失效且编辑器会拦截右键，所以在 window 捕获阶段统一处理
 const onGlobalMouseDownCapture = (e: MouseEvent) => {
   if (e.button !== 2) return;
-  if (!(e.target as HTMLElement).closest?.('.canvas-container')) return;
+  if (!(e.target as HTMLElement).closest?.(".canvas-container")) return;
   if (customDrag.active || resizeSession || selectionState.active || leftButtonDown) {
     e.preventDefault();
     e.stopPropagation();
@@ -1032,7 +1050,7 @@ const definitionPropsCache = new WeakMap<CanvasItem, { definition: AnyBlockDefin
 
 const blockHostOf = (item: CanvasItem): Component => {
   const definition = blockDefinitionOf(item.component);
-  return definition?.kind === 'raw'
+  return definition?.kind === "raw"
     ? (definition.rawComponent ?? PluginBlockHost)
     : PluginBlockHost;
 };
@@ -1040,7 +1058,7 @@ const blockHostOf = (item: CanvasItem): Component => {
 // 每次渲染新建对象会让宿主 props 逐帧变化，所以按块缓存
 const blockDefinitionPropsOf = (item: CanvasItem) => {
   const definition = blockDefinitionOf(item.component);
-  if (!definition || definition.kind === 'raw') return EMPTY_COMPONENT_PROPS;
+  if (!definition || definition.kind === "raw") return EMPTY_COMPONENT_PROPS;
   const cached = definitionPropsCache.get(item);
   if (cached && cached.definition === definition) return cached;
   const props = { definition };
@@ -1076,16 +1094,16 @@ const computeEdgeMasks = (): Record<string, EdgeMask[]> => {
         const y0 = Math.max(ra.y, rb.y);
         const len = Math.min(ra.y + ra.h, rb.y + rb.h) - y0;
         if (len > 0) {
-          map[a.uuid].push({ side: 'l', start: y0 - ra.y, len });
-          map[b.uuid].push({ side: 'r', start: y0 - rb.y, len });
+          map[a.uuid].push({ side: "l", start: y0 - ra.y, len });
+          map[b.uuid].push({ side: "r", start: y0 - rb.y, len });
         }
       }
       if (xOverlap && Math.abs(rb.y + rb.h - ra.y) <= EDGE_TOL) {
         const x0 = Math.max(ra.x, rb.x);
         const len = Math.min(ra.x + ra.w, rb.x + rb.w) - x0;
         if (len > 0) {
-          map[a.uuid].push({ side: 't', start: x0 - ra.x, len });
-          map[b.uuid].push({ side: 'b', start: x0 - rb.x, len });
+          map[a.uuid].push({ side: "t", start: x0 - ra.x, len });
+          map[b.uuid].push({ side: "b", start: x0 - rb.x, len });
         }
       }
     }
@@ -1110,13 +1128,13 @@ const computeCornerHits = (): Record<
     const { w, h } = layoutOf(it);
     (edgeMasksMap.value[it.uuid] ?? []).forEach((m) => {
       const endHit = m.start + m.len;
-      if (m.side === 'l') {
+      if (m.side === "l") {
         if (m.start <= EDGE_TOL) map[it.uuid].tl = true;
         if (endHit >= h - EDGE_TOL) map[it.uuid].bl = true;
-      } else if (m.side === 'r') {
+      } else if (m.side === "r") {
         if (m.start <= EDGE_TOL) map[it.uuid].tr = true;
         if (endHit >= h - EDGE_TOL) map[it.uuid].br = true;
-      } else if (m.side === 't') {
+      } else if (m.side === "t") {
         if (m.start <= EDGE_TOL) map[it.uuid].tl = true;
         if (endHit >= w - EDGE_TOL) map[it.uuid].tr = true;
       } else {
@@ -1160,12 +1178,12 @@ const scheduleGeometryRefresh = () => {
 // 块贴近视口顶部时上方放不下手柄，所以按块视觉位置决定放上/下方
 // #region 手柄与描边样式
 const handlePlacementOf = (item: CanvasItem): HandlePlacement =>
-  visualY(layoutOf(item).y) < Math.round(HANDLE_HEIGHT * zoom.value) ? 'bottom' : 'top';
+  visualY(layoutOf(item).y) < Math.round(HANDLE_HEIGHT * zoom.value) ? "bottom" : "top";
 
 // 拖拽中块位置持续变化会让上方空间翻转、手柄与块分离，所以拖拽期锁定放置
 const placementOf = (item: CanvasItem): HandlePlacement => {
   if (customDrag.active && customDrag.sourceUuid === item.uuid) {
-    return customDrag.placementLocked ? 'bottom' : 'top';
+    return customDrag.placementLocked ? "bottom" : "top";
   }
   return handlePlacementOf(item);
 };
@@ -1231,7 +1249,7 @@ const setRichTextDrop = (next: RichTextDrop | null) => {
 };
 const richTextDropLineStyle = computed<CSSProperties>(() => {
   const drop = richTextDrop.value;
-  if (!drop) return { display: 'none' };
+  if (!drop) return { display: "none" };
   return {
     left: `${roundToPx(drop.left)}px`,
     width: `${Math.max(2 / zoom.value, roundToPx(drop.right - drop.left))}px`,
@@ -1241,7 +1259,7 @@ const richTextDropLineStyle = computed<CSSProperties>(() => {
 const richTextDropTargetStyle = computed<CSSProperties>(() => {
   const id = richTextDropTargetId.value;
   const item = id ? state.items.find((target) => target.uuid === id) : null;
-  if (!item) return { display: 'none' };
+  if (!item) return { display: "none" };
   const layout = layoutOf(item);
   return {
     left: `${roundToPx(layout.x) - 4}px`,
@@ -1255,11 +1273,11 @@ let customDragGroup: Record<string, { x: number; y: number }> = {};
 let customDragItems = new Map<string, CanvasItem>();
 // 曲别针粘贴的块对（key 为两 id 排序后 join），拖动一个时另一块跟着动
 const linkedPairs = ref<Set<string>>(new Set());
-const pairKey = (a: string, b: string) => [a, b].sort().join('|');
+const pairKey = (a: string, b: string) => [a, b].sort().join("|");
 const linkedNeighborMap = computed(() => {
   const neighbors = new Map<string, string[]>();
   linkedPairs.value.forEach((key) => {
-    const [firstId, secondId] = key.split('|');
+    const [firstId, secondId] = key.split("|");
     const firstNeighbors = neighbors.get(firstId) ?? [];
     const secondNeighbors = neighbors.get(secondId) ?? [];
     firstNeighbors.push(secondId);
@@ -1330,7 +1348,7 @@ interface ConnSegment {
 const mergeConnSegments = (segments: ConnSegment[]): LinkedConnection[] => {
   const groups = new Map<string, ConnSegment[]>();
   segments.forEach((seg) => {
-    const groupKey = `${seg.horizontal ? 'h' : 'v'}:${seg.axis}`;
+    const groupKey = `${seg.horizontal ? "h" : "v"}:${seg.axis}`;
     const group = groups.get(groupKey);
     if (group) group.push(seg);
     else groups.set(groupKey, [seg]);
@@ -1354,7 +1372,7 @@ const mergeConnSegments = (segments: ConnSegment[]): LinkedConnection[] => {
 };
 
 const toConnection = (seg: ConnSegment): LinkedConnection => {
-  const key = `${seg.horizontal ? 'h' : 'v'}:${seg.axis}:${seg.from}-${seg.to}`;
+  const key = `${seg.horizontal ? "h" : "v"}:${seg.axis}:${seg.from}-${seg.to}`;
   if (seg.horizontal) {
     return {
       key,
@@ -1375,7 +1393,7 @@ const linkedConnections = computed<LinkedConnection[]>(() => {
   const itemMap = new Map(state.items.map((item) => [item.uuid, item]));
   const segments: ConnSegment[] = [];
   linkedPairs.value.forEach((key) => {
-    const [startId, endId] = key.split('|');
+    const [startId, endId] = key.split("|");
     const startItem = itemMap.get(startId);
     const endItem = itemMap.get(endId);
     if (!startItem || !endItem) return;
@@ -1452,9 +1470,9 @@ const hideAllBlockHandles = () => {
     clientY: -9999,
     pointerId: 1,
   };
-  document.querySelectorAll<HTMLElement>('.ProseMirror').forEach((dom) => {
-    dom.dispatchEvent(new PointerEvent('pointermove', emptyPoint));
-    dom.dispatchEvent(new PointerEvent('pointerout', emptyPoint));
+  document.querySelectorAll<HTMLElement>(".ProseMirror").forEach((dom) => {
+    dom.dispatchEvent(new PointerEvent("pointermove", emptyPoint));
+    dom.dispatchEvent(new PointerEvent("pointerout", emptyPoint));
   });
 };
 
@@ -1503,13 +1521,13 @@ const indexBands = (root: Element, selector: string) => {
 };
 
 const cacheUnionOutlineDom = (canvas: HTMLElement) => {
-  const svg = canvas.querySelector<SVGSVGElement>('.selected-outline-union');
+  const svg = canvas.querySelector<SVGSVGElement>(".selected-outline-union");
   if (!svg) return null;
   return {
-    mask: svg.querySelector('mask'),
-    fill: svg.querySelector<SVGRectElement>('.selected-outline-union-fill'),
-    outers: indexBands(svg, '.outline-band-outer'),
-    inners: indexBands(svg, '.outline-band-inner'),
+    mask: svg.querySelector("mask"),
+    fill: svg.querySelector<SVGRectElement>(".selected-outline-union-fill"),
+    outers: indexBands(svg, ".outline-band-outer"),
+    inners: indexBands(svg, ".outline-band-inner"),
   };
 };
 
@@ -1520,8 +1538,8 @@ const cacheDragDom = () => {
   dragSettingsEl = null;
   unionOutlineDom = null;
   if (!canvas) return;
-  const wrappers = indexByUuid(canvas, '.drag-wrapper');
-  const outlines = indexByUuid(canvas, '.selected-outline');
+  const wrappers = indexByUuid(canvas, ".drag-wrapper");
+  const outlines = indexByUuid(canvas, ".selected-outline");
   const sourceId = customDrag.sourceUuid;
   customDragItems.forEach((_, id) => {
     dragDom.set(id, {
@@ -1529,17 +1547,17 @@ const cacheDragDom = () => {
       outline: outlines.get(id) ?? null,
     });
   });
-  dragHandleEl = sourceId ? (indexByUuid(canvas, '.floating-handle').get(sourceId) ?? null) : null;
-  dragSettingsEl = sourceId ? (indexByUuid(canvas, '.side-settings').get(sourceId) ?? null) : null;
+  dragHandleEl = sourceId ? (indexByUuid(canvas, ".floating-handle").get(sourceId) ?? null) : null;
+  dragSettingsEl = sourceId ? (indexByUuid(canvas, ".side-settings").get(sourceId) ?? null) : null;
   unionOutlineDom = cacheUnionOutlineDom(canvas);
 };
 
 const setRectAttrs = (el: Element | null, rect: Rect) => {
   if (!el) return;
-  el.setAttribute('x', String(rect.x));
-  el.setAttribute('y', String(rect.y));
-  el.setAttribute('width', String(rect.w));
-  el.setAttribute('height', String(rect.h));
+  el.setAttribute("x", String(rect.x));
+  el.setAttribute("y", String(rect.y));
+  el.setAttribute("width", String(rect.w));
+  el.setAttribute("height", String(rect.h));
 };
 
 // 多选轮廓的遮罩同属 layout 派生，拖拽期需与块同步平移，否则轮廓会被旧的遮罩边界裁掉
@@ -1605,7 +1623,7 @@ const startCustomDrag = (item: CanvasItem, e: PointerEvent) => {
   customDragLastY = e.clientY;
   customDrag.panStartX = pan.x;
   customDrag.panStartY = pan.y;
-  customDrag.placementLocked = handlePlacementOf(item) === 'bottom';
+  customDrag.placementLocked = handlePlacementOf(item) === "bottom";
   customDragGroup = {};
   customDragItems = new Map();
   getSelectedUuids(item).forEach((id) => {
@@ -1625,21 +1643,21 @@ const startCustomDrag = (item: CanvasItem, e: PointerEvent) => {
     }
   });
   // 编辑器 hover 自解析在 zoom≠1 时会 stopPropagation，所以用捕获阶段监听
-  window.addEventListener('pointermove', onCustomDragMove, true);
-  window.addEventListener('pointerup', onCustomDragUp);
+  window.addEventListener("pointermove", onCustomDragMove, true);
+  window.addEventListener("pointerup", onCustomDragUp);
   // 拖拽期间 layout 不触发重渲染，所以块本体与跟随浮层靠命令式写 DOM，链接线/批注连接线等派生浮层退回逐帧重渲染
   dragNeedsRender = linkedPairs.value.size > 0 || hasAnnotationConnectors();
   cacheDragDom();
-  window.addEventListener('mousemove', onCustomDragMove, true);
-  window.addEventListener('mouseup', onCustomDragUp);
+  window.addEventListener("mousemove", onCustomDragMove, true);
+  window.addEventListener("mouseup", onCustomDragUp);
   customDrag.draggingUuids = new Set(Object.keys(customDragGroup));
   e.preventDefault();
-  document.body.classList.add('block-handle-dragging');
+  document.body.classList.add("block-handle-dragging");
   // 只加 body 类要等下次 state-change 才收起，所以立即向所有编辑器派发块外指针事件
   hideAllBlockHandles();
   // 拖拽中块可能超出视口出现滚动条，所以临时锁 html/body 滚动
-  document.documentElement.style.overflow = 'hidden';
-  document.body.style.overflow = 'hidden';
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
   startAutoPan();
 };
 
@@ -1717,8 +1735,8 @@ interface RichTextTarget {
 const richTextTargetOf = (id: string): RichTextTarget | null => {
   const item = state.items.find((it) => it.uuid === id);
   const wrapper = document.querySelector<HTMLElement>(`.drag-wrapper[data-uuid="${id}"]`);
-  const scroll = wrapper?.querySelector<HTMLElement>('.editor-scroll') ?? null;
-  const pm = wrapper?.querySelector<HTMLElement>('.ProseMirror') ?? null;
+  const scroll = wrapper?.querySelector<HTMLElement>(".editor-scroll") ?? null;
+  const pm = wrapper?.querySelector<HTMLElement>(".ProseMirror") ?? null;
   const { resolveDropAtElement, scrollContent } = componentRefs.value[id] ?? {};
   if (!item || !wrapper || !scroll || !pm || !resolveDropAtElement) return null;
   const blockLayout = layoutOf(item);
@@ -1969,7 +1987,7 @@ const pruneDetachedLinks = () => {
   const itemMap = new Map(state.items.map((item) => [item.uuid, item]));
   const kept = new Set<string>();
   linkedPairs.value.forEach((key) => {
-    const [firstId, secondId] = key.split('|');
+    const [firstId, secondId] = key.split("|");
     const first = itemMap.get(firstId);
     const second = itemMap.get(secondId);
     if (first && second && isAdjacent(layoutOf(first), layoutOf(second))) kept.add(key);
@@ -1986,8 +2004,8 @@ const connectionPoint = (a: Rect, b: Rect): { x: number; y: number } => {
 // 层级已在 zIndex.ts 固定，所以曲别针无需运行时降 z
 
 // 每次渲染返回新数组会让 ResizeBox 判定 props 变更而重渲染，所以复用常量数组
-const HANDLES_NO_TOP_MIDDLE = ['tl', 'tr', 'ml', 'mr', 'bl', 'bm', 'br'];
-const HANDLES_ALL = ['tl', 'tm', 'tr', 'ml', 'mr', 'bl', 'bm', 'br'];
+const HANDLES_NO_TOP_MIDDLE = ["tl", "tr", "ml", "mr", "bl", "bm", "br"];
+const HANDLES_ALL = ["tl", "tm", "tr", "ml", "mr", "bl", "bm", "br"];
 
 // 手柄已 Teleport 脱离 .drag-wrapper（CSS 隐藏规则失效），所以按 popup 显隐过滤 tm 手柄；可变形由 base 按 changable 收窄
 const resizeHandlesOf = (item: CanvasItem): string[] => {
@@ -2193,7 +2211,7 @@ const insertDraggedComponent = (
   delete componentRefs.value[sourceId];
   linkedPairs.value = new Set(
     [...linkedPairs.value].filter((key) => {
-      const [first, second] = key.split('|');
+      const [first, second] = key.split("|");
       return !removedIds.has(first) && !removedIds.has(second);
     }),
   );
@@ -2228,14 +2246,14 @@ const onCustomDragUp = (e?: MouseEvent) => {
     cancelAnimationFrame(customDragRafId);
     customDragRafId = 0;
   }
-  window.removeEventListener('pointermove', onCustomDragMove, true);
-  window.removeEventListener('pointerup', onCustomDragUp);
-  window.removeEventListener('mousemove', onCustomDragMove, true);
-  window.removeEventListener('mouseup', onCustomDragUp);
+  window.removeEventListener("pointermove", onCustomDragMove, true);
+  window.removeEventListener("pointerup", onCustomDragUp);
+  window.removeEventListener("mousemove", onCustomDragMove, true);
+  window.removeEventListener("mouseup", onCustomDragUp);
   stopAutoPan();
-  document.body.classList.remove('block-handle-dragging');
-  document.documentElement.style.overflow = '';
-  document.body.style.overflow = '';
+  document.body.classList.remove("block-handle-dragging");
+  document.documentElement.style.overflow = "";
+  document.body.style.overflow = "";
   maybeRebaseOrigin();
   recomputeMasks();
   markLayoutDirty();
@@ -2272,7 +2290,7 @@ const applyPanCorrection = (
   const hClamped = base.h <= minH + 0.5 || (maxH != null && base.h >= maxH - 0.5);
   if (dpY && !hClamped) {
     // 拖 t 改 y+height、拖 b 改 height；补偿后按 min/max 钳制（锚定边保持 y+h 不变）
-    if (handle.includes('t')) {
+    if (handle.includes("t")) {
       const rawH = out.h + dpY;
       const nh = clampVal(rawH, minH, maxH);
       out.y = out.y - dpY + (rawH - nh);
@@ -2282,7 +2300,7 @@ const applyPanCorrection = (
     }
   }
   if (dpX && !wClamped) {
-    if (handle.includes('l')) {
+    if (handle.includes("l")) {
       const rawW = out.w + dpX;
       const nw = clampVal(rawW, minW, maxW);
       out.x = out.x - dpX + (rawW - nw);
@@ -2322,8 +2340,8 @@ const snapResizeEdges = (handle: string, rect: Rect, c: Required<ResizeConstrain
     xs.push(o.x, o.x + o.w, o.x + o.w / 2);
     ys.push(o.y, o.y + o.h, o.y + o.h / 2);
   });
-  if (handle.includes('r')) out.w = clampVal(out.w + nearest(out.x + out.w, xs), minW, maxW);
-  if (handle.includes('l')) {
+  if (handle.includes("r")) out.w = clampVal(out.w + nearest(out.x + out.w, xs), minW, maxW);
+  if (handle.includes("l")) {
     const d = nearest(out.x, xs);
     if (d !== 0) {
       const nw = clampVal(out.w - d, minW, maxW);
@@ -2331,8 +2349,8 @@ const snapResizeEdges = (handle: string, rect: Rect, c: Required<ResizeConstrain
       out.w = nw;
     }
   }
-  if (handle.includes('b')) out.h = clampVal(out.h + nearest(out.y + out.h, ys), minH, maxH);
-  if (handle.includes('t')) {
+  if (handle.includes("b")) out.h = clampVal(out.h + nearest(out.y + out.h, ys), minH, maxH);
+  if (handle.includes("t")) {
     const d = nearest(out.y, ys);
     if (d !== 0) {
       const nh = clampVal(out.h - d, minH, maxH);
@@ -2567,7 +2585,7 @@ interface LinkedShift {
   moved: Set<string>;
 }
 
-type PushAxis = 'x' | 'y';
+type PushAxis = "x" | "y";
 
 interface AxisShift {
   delta: number;
@@ -2605,16 +2623,16 @@ const touchesHorizontally = (from: Rect, to: Rect): boolean => {
   return rightAttached || sameColumnAttached;
 };
 
-const axisAlong = (rect: Rect, axis: PushAxis) => (axis === 'x' ? rect.x : rect.y);
-const axisSize = (rect: Rect, axis: PushAxis) => (axis === 'x' ? rect.w : rect.h);
+const axisAlong = (rect: Rect, axis: PushAxis) => (axis === "x" ? rect.x : rect.y);
+const axisSize = (rect: Rect, axis: PushAxis) => (axis === "x" ? rect.w : rect.h);
 const setAxis = (rect: Rect, axis: PushAxis, value: number) => {
-  if (axis === 'x') rect.x = value;
+  if (axis === "x") rect.x = value;
   else rect.y = value;
 };
 
 // 尺寸推挤时整片联结群一起搬运，链才会一直闭合
 const shiftLinkedGroup = (rootId: string, step: AxisShift, shift: LinkedShift) => {
-  const touches = step.axis === 'x' ? touchesHorizontally : touchesVertically;
+  const touches = step.axis === "x" ? touchesHorizontally : touchesVertically;
   const queue = [rootId];
   while (queue.length) {
     const id = queue.shift()!;
@@ -2638,7 +2656,7 @@ const pushAxisOverlap = (root: CanvasItem, shift: LinkedShift, axis: PushAxis) =
   const rootLayout = layoutOf(root);
   const rootStart = shift.starts.get(root.uuid);
   if (!rootStart) return;
-  const crosses = axis === 'x' ? isOverlappingY : isOverlappingX;
+  const crosses = axis === "x" ? isOverlappingY : isOverlappingX;
   const startLimit = axisAlong(rootStart, axis) + axisSize(rootStart, axis) - EDGE_TOL;
   const targets = state.items
     .filter((other) => other.uuid !== root.uuid && crosses(rootLayout, layoutOf(other)))
@@ -2668,8 +2686,8 @@ const pushOverlapped = (shift: LinkedShift) => {
     .map((id) => shift.itemMap.get(id))
     .filter((item): item is CanvasItem => !!item)
     .sort((a, b) => layoutOf(a).y - layoutOf(b).y);
-  seeds.forEach((seed) => pushAxisOverlap(seed, shift, 'x'));
-  seeds.forEach((seed) => pushAxisOverlap(seed, shift, 'y'));
+  seeds.forEach((seed) => pushAxisOverlap(seed, shift, "x"));
+  seeds.forEach((seed) => pushAxisOverlap(seed, shift, "y"));
 };
 
 // 尺寸变更复用 resize 的共享边传播，再消解增长造成的重叠
@@ -2745,9 +2763,9 @@ const startSelection = (e: MouseEvent, allowBlockTarget = false, targetOverride?
   if (e.button !== 0) return;
   if (isAnnotationMode.value) return;
   if (
-    (!allowBlockTarget && target.closest('.drag-wrapper')) ||
-    target.closest('.drag-handle') ||
-    target.closest('.toolbar')
+    (!allowBlockTarget && target.closest(".drag-wrapper")) ||
+    target.closest(".drag-handle") ||
+    target.closest(".toolbar")
   )
     return;
 
@@ -2796,7 +2814,7 @@ const TOUCH_LONG_PRESS_MS = 450;
 const TOUCH_MOVE_THRESHOLD = 8;
 // 富文本长按时允许更大的手指漂移，避免选字前误进入画布平移
 const TOUCH_TEXT_SELECTION_MOVE_THRESHOLD = 16;
-type TouchGestureMode = 'pending' | 'pan' | 'block-selection' | 'text-selection';
+type TouchGestureMode = "pending" | "pan" | "block-selection" | "text-selection";
 type TouchPoint = { x: number; y: number };
 type CanvasTouchGesture = TouchPoint & {
   pointerId: number;
@@ -2819,7 +2837,7 @@ const clearTouchLongPress = () => {
 };
 
 const beginRichTextTouchSelection = (gesture: CanvasTouchGesture): boolean => {
-  const blockUuid = gesture.target.closest<HTMLElement>('.drag-wrapper')?.dataset.uuid;
+  const blockUuid = gesture.target.closest<HTMLElement>(".drag-wrapper")?.dataset.uuid;
   if (!blockUuid) return false;
   const didSelectWord = componentRefs.value[blockUuid]?.beginTouchTextSelection?.(
     gesture.startX,
@@ -2837,7 +2855,7 @@ const extendRichTextTouchSelection = (gesture: CanvasTouchGesture, point: TouchP
 };
 
 const tapRichTextTouch = (gesture: CanvasTouchGesture, point: TouchPoint) => {
-  const blockUuid = gesture.target.closest<HTMLElement>('.drag-wrapper')?.dataset.uuid;
+  const blockUuid = gesture.target.closest<HTMLElement>(".drag-wrapper")?.dataset.uuid;
   if (!blockUuid) return;
   componentRefs.value[blockUuid]?.tapTouchTextSelection?.(point.x, point.y);
 };
@@ -2886,7 +2904,7 @@ const updateTouchPan = ({ x, y }: TouchPoint) => {
 
 const dispatchTouchMouseEvent = (
   target: HTMLElement,
-  type: 'mousedown' | 'mousemove' | 'mouseup',
+  type: "mousedown" | "mousemove" | "mouseup",
   { x, y }: TouchPoint,
 ) => {
   target.dispatchEvent(
@@ -2897,7 +2915,7 @@ const dispatchTouchMouseEvent = (
       clientX: x,
       clientY: y,
       button: 0,
-      buttons: type === 'mouseup' ? 0 : 1,
+      buttons: type === "mouseup" ? 0 : 1,
     }),
   );
 };
@@ -2905,18 +2923,18 @@ const dispatchTouchMouseEvent = (
 const beginTouchLongPress = (gesture: CanvasTouchGesture) => {
   touchLongPressTimer = 0;
   if (touchGesture !== gesture || touchPoints.size !== 1) return;
-  const editor = gesture.target.closest<HTMLElement>('.editor-mount.ProseMirror');
+  const editor = gesture.target.closest<HTMLElement>(".editor-mount.ProseMirror");
   if (editor) {
-    gesture.mode = 'text-selection';
+    gesture.mode = "text-selection";
     // 选区更新可能替换行内 DOM，捕获到稳定的编辑器根节点避免拖动断流。
     editor.setPointerCapture(gesture.pointerId);
     if (beginRichTextTouchSelection(gesture)) return;
     // 长按没落在文字上（内边距/空行）时退回选中整块，触屏否则没有别的入口能选中富文本块去移动
     if (editor.hasPointerCapture(gesture.pointerId))
       editor.releasePointerCapture(gesture.pointerId);
-    gesture.mode = 'block-selection';
+    gesture.mode = "block-selection";
     startSelection(
-      new MouseEvent('mousedown', {
+      new MouseEvent("mousedown", {
         bubbles: true,
         cancelable: true,
         clientX: gesture.startX,
@@ -2928,14 +2946,14 @@ const beginTouchLongPress = (gesture: CanvasTouchGesture) => {
     );
     return;
   }
-  if (gesture.target.closest('.edit-layer')) {
-    gesture.mode = 'text-selection';
-    dispatchTouchMouseEvent(gesture.target, 'mousedown', gesture);
+  if (gesture.target.closest(".edit-layer")) {
+    gesture.mode = "text-selection";
+    dispatchTouchMouseEvent(gesture.target, "mousedown", gesture);
     return;
   }
-  gesture.mode = 'block-selection';
+  gesture.mode = "block-selection";
   startSelection(
-    new MouseEvent('mousedown', {
+    new MouseEvent("mousedown", {
       bubbles: true,
       cancelable: true,
       clientX: gesture.startX,
@@ -2949,28 +2967,28 @@ const beginTouchLongPress = (gesture: CanvasTouchGesture) => {
 
 const startMultiTouchPan = () => {
   clearTouchLongPress();
-  if (touchGesture?.mode === 'text-selection') {
+  if (touchGesture?.mode === "text-selection") {
     endRichTextTouchSelection(touchGesture, touchGesture, false);
   }
-  if (touchGesture?.mode === 'block-selection') finishSelection();
+  if (touchGesture?.mode === "block-selection") finishSelection();
   touchGesture = null;
   startTouchPan(touchCenter());
 };
 
 const onCanvasTouchPointerDown = (event: PointerEvent) => {
-  if (event.pointerType !== 'touch') return;
+  if (event.pointerType !== "touch") return;
   const target = event.target instanceof HTMLElement ? event.target : null;
-  if (!target || target.closest('.add-block-picker, .format-mode-picker, .format-detail-picker'))
+  if (!target || target.closest(".add-block-picker, .format-mode-picker, .format-detail-picker"))
     return;
-  if (target.closest('.canvas-container') !== canvasContainerRef.value) return;
+  if (target.closest(".canvas-container") !== canvasContainerRef.value) return;
   if (
     isAnnotationMode.value ||
     target.closest(
-      '.block-handle-popup, .drag-handle, .handle, .toolbar, .text-selection-toolbar, .text-selection-color-picker, .text-selection-handle, .side-settings, a, [data-node-view-root], button, input, select',
+      ".block-handle-popup, .drag-handle, .handle, .toolbar, .text-selection-toolbar, .text-selection-color-picker, .text-selection-handle, .side-settings, a, [data-node-view-root], button, input, select",
     )
   )
     return;
-  const editor = target.closest<HTMLElement>('.editor-mount.ProseMirror');
+  const editor = target.closest<HTMLElement>(".editor-mount.ProseMirror");
   if (editor) event.preventDefault();
   touchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
   ignoreTouchMouseUntil = performance.now() + TOUCH_LONG_PRESS_MS * 2;
@@ -2985,7 +3003,7 @@ const onCanvasTouchPointerDown = (event: PointerEvent) => {
     startX: event.clientX,
     startY: event.clientY,
     target,
-    mode: 'pending',
+    mode: "pending",
   };
   touchGesture = gesture;
   touchLongPressTimer = window.setTimeout(() => beginTouchLongPress(gesture), TOUCH_LONG_PRESS_MS);
@@ -2999,28 +3017,28 @@ const updateSingleTouchGesture = (
   gesture.x = point.x;
   gesture.y = point.y;
   const distance = Math.hypot(point.x - gesture.startX, point.y - gesture.startY);
-  const moveThreshold = gesture.target.closest('.editor-mount.ProseMirror')
+  const moveThreshold = gesture.target.closest(".editor-mount.ProseMirror")
     ? TOUCH_TEXT_SELECTION_MOVE_THRESHOLD
     : TOUCH_MOVE_THRESHOLD;
-  if (gesture.mode === 'pending' && distance > moveThreshold) {
+  if (gesture.mode === "pending" && distance > moveThreshold) {
     clearTouchLongPress();
-    gesture.mode = 'pan';
+    gesture.mode = "pan";
     startTouchPan({ x: gesture.startX, y: gesture.startY });
   }
-  if (gesture.mode === 'pan') {
+  if (gesture.mode === "pan") {
     event.preventDefault();
     updateTouchPan(point);
-  } else if (gesture.mode === 'block-selection') {
+  } else if (gesture.mode === "block-selection") {
     event.preventDefault();
     updateSelectionAt(point.x, point.y);
-  } else if (gesture.mode === 'text-selection') {
+  } else if (gesture.mode === "text-selection") {
     event.preventDefault();
     extendRichTextTouchSelection(gesture, point);
   }
 };
 
 const onCanvasTouchPointerMove = (event: PointerEvent) => {
-  if (event.pointerType !== 'touch' || !touchPoints.has(event.pointerId)) return;
+  if (event.pointerType !== "touch" || !touchPoints.has(event.pointerId)) return;
   const point = { x: event.clientX, y: event.clientY };
   touchPoints.set(event.pointerId, point);
   if (touchPoints.size > 1) {
@@ -3033,7 +3051,7 @@ const onCanvasTouchPointerMove = (event: PointerEvent) => {
 };
 
 const finishTouchBlockSelection = (gesture: CanvasTouchGesture) => {
-  const selectedUuid = gesture.target.closest<HTMLElement>('.drag-wrapper')?.dataset.uuid;
+  const selectedUuid = gesture.target.closest<HTMLElement>(".drag-wrapper")?.dataset.uuid;
   const hasSelectionBox = !!selectionBox.value;
   finishSelection();
   if (selectedUuid && !hasSelectionBox) state.selectedIds = new Set([selectedUuid]);
@@ -3042,15 +3060,15 @@ const finishTouchBlockSelection = (gesture: CanvasTouchGesture) => {
 const finishSingleTouchGesture = (gesture: CanvasTouchGesture, point: TouchPoint) => {
   gesture.x = point.x;
   gesture.y = point.y;
-  if (gesture.mode === 'pan') updateTouchPan(point);
-  if (gesture.mode === 'block-selection') updateSelectionAt(point.x, point.y);
+  if (gesture.mode === "pan") updateTouchPan(point);
+  if (gesture.mode === "block-selection") updateSelectionAt(point.x, point.y);
   clearTouchLongPress();
-  if (gesture.mode === 'text-selection') {
+  if (gesture.mode === "text-selection") {
     endRichTextTouchSelection(gesture, point);
-  } else if (gesture.mode === 'pending' && gesture.target.closest('.editor-mount.ProseMirror')) {
+  } else if (gesture.mode === "pending" && gesture.target.closest(".editor-mount.ProseMirror")) {
     tapRichTextTouch(gesture, point);
   }
-  if (gesture.mode === 'block-selection') finishTouchBlockSelection(gesture);
+  if (gesture.mode === "block-selection") finishTouchBlockSelection(gesture);
   touchGesture = null;
 };
 
@@ -3067,7 +3085,7 @@ const continueTouchPan = (event: PointerEvent) => {
       startY: point.y,
       pointerId,
       target: event.target as HTMLElement,
-      mode: 'pan',
+      mode: "pan",
     };
     startTouchPan(point);
   } else if (touchPoints.size === 0 && panSession.active) {
@@ -3077,7 +3095,7 @@ const continueTouchPan = (event: PointerEvent) => {
 };
 
 const onCanvasTouchPointerUp = (event: PointerEvent) => {
-  if (event.pointerType !== 'touch' || !touchPoints.has(event.pointerId)) return;
+  if (event.pointerType !== "touch" || !touchPoints.has(event.pointerId)) return;
   const point = { x: event.clientX, y: event.clientY };
   touchPoints.set(event.pointerId, point);
   touchPoints.delete(event.pointerId);
@@ -3087,10 +3105,10 @@ const onCanvasTouchPointerUp = (event: PointerEvent) => {
 
 const abortTouchGestures = () => {
   clearTouchLongPress();
-  if (touchGesture?.mode === 'text-selection') {
+  if (touchGesture?.mode === "text-selection") {
     endRichTextTouchSelection(touchGesture, touchGesture, false);
   }
-  if (touchGesture?.mode === 'block-selection') finishSelection();
+  if (touchGesture?.mode === "block-selection") finishSelection();
   touchGesture = null;
   touchPoints.clear();
   // 手势被取消后残留的鼠标事件屏蔽会让下一次真实点击失效
@@ -3099,15 +3117,17 @@ const abortTouchGestures = () => {
 };
 
 // 触屏没有 hover，预览只服务可悬停的指针；按指针能力判定而非窗口宽度，窄桌面窗口同样要显示
-const hoverPointerQuery = window.matchMedia('(hover: hover), (any-hover: hover)');
+const hoverPointerQuery = window.matchMedia("(hover: hover), (any-hover: hover)");
+// 容器宽度变化会让画布换算系数失效（zoom≠1 时 popup 与行高亮全靠它）
+let containerObserver: ResizeObserver | null = null;
 const hasHoverPointer = ref(hoverPointerQuery.matches);
 const syncHoverPointer = (event: MediaQueryListEvent) => {
   hasHoverPointer.value = event.matches;
 };
-hoverPointerQuery.addEventListener('change', syncHoverPointer);
+hoverPointerQuery.addEventListener("change", syncHoverPointer);
 
 // 预览跟随鼠标：落位解析每帧 O(N)，所以节流到 ~30fps；拖拽/框选会话激活时清空
-const addPreviewKey = ref<CanvasItem['component'] | null>(null);
+const addPreviewKey = ref<CanvasItem["component"] | null>(null);
 const addPreviewPos = ref<{ x: number; y: number } | null>(null);
 let previewRafId = 0;
 let previewClientX = 0;
@@ -3157,7 +3177,7 @@ const updateAddPreview = (e: MouseEvent) => {
 };
 
 // 经方法设置，避免直接暴露 ref 的类型解包问题
-const setAddPreview = (key: CanvasItem['component'] | null) => {
+const setAddPreview = (key: CanvasItem["component"] | null) => {
   cancelPreviewFrame();
   addPreviewKey.value = key;
   if (!key) addPreviewPos.value = null;
@@ -3171,7 +3191,7 @@ const addPreviewSpot = computed(() => {
   return resolveAddSpot(key, pos).spot;
 });
 
-const previewWidthOf = (key: CanvasItem['component']): number => {
+const previewWidthOf = (key: CanvasItem["component"]): number => {
   const meta = componentMetaOf(key);
   return meta?.defaultSize.w ?? 0;
 };
@@ -3245,12 +3265,12 @@ const focusBlockContent = (id: string) => {
   nextTick(() => {
     resetCanvasScroll();
     const wrapper = document.querySelector(`.drag-wrapper[data-uuid="${id}"]`);
-    const pm = wrapper?.querySelector('.ProseMirror') as HTMLElement | null;
+    const pm = wrapper?.querySelector(".ProseMirror") as HTMLElement | null;
     if (pm) {
       pm.focus({ preventScroll: true });
       return;
     }
-    const ta = wrapper?.querySelector('textarea') as HTMLElement | null;
+    const ta = wrapper?.querySelector("textarea") as HTMLElement | null;
     if (ta) ta.focus({ preventScroll: true });
   });
 };
@@ -3351,14 +3371,14 @@ const RESIZE_HANDLE_HIT_MARGIN = 2;
 const HANDLE_SIZE = 8;
 const HANDLE_OUTSET = 5;
 const handleContentPos = (handle: string, l: Rect): { x: number; y: number } => ({
-  x: handle.includes('l')
+  x: handle.includes("l")
     ? l.x - HANDLE_OUTSET
-    : handle.includes('r')
+    : handle.includes("r")
       ? l.x + l.w - HANDLE_OUTSET
       : l.x + l.w / 2 - HANDLE_SIZE / 2,
-  y: handle.includes('t')
+  y: handle.includes("t")
     ? l.y - HANDLE_OUTSET
-    : handle.includes('b')
+    : handle.includes("b")
       ? l.y + l.h - HANDLE_OUTSET
       : l.y + l.h / 2 - HANDLE_SIZE / 2,
 });
@@ -3399,7 +3419,7 @@ const hitHandle = (clientX: number, clientY: number): string | null => {
     )
       return item.uuid;
     const inGapY =
-      handlePlacementOf(item) === 'top'
+      handlePlacementOf(item) === "top"
         ? clientY >= rect.bottom && clientY <= rect.bottom + HANDLE_GAP
         : clientY <= rect.top && clientY >= rect.top - HANDLE_GAP;
     if (clientX >= rect.left && clientX <= rect.right && inGapY) return item.uuid;
@@ -3428,7 +3448,7 @@ const hitPopupBlock = (clientX: number, clientY: number): string | null =>
 const resolvePointerHit = (e: MouseEvent): string | null => {
   const target = e.target as HTMLElement;
   const directId = target.closest<HTMLElement>(
-    '.side-settings, .handle, .drag-handle, .drag-wrapper',
+    ".side-settings, .handle, .drag-handle, .drag-wrapper",
   )?.dataset.uuid;
   if (directId) return directId;
   return (
@@ -3620,8 +3640,8 @@ const handleCanvasClick = (e: MouseEvent) => {
     dragJustFinished = false;
     return;
   }
-  if (target.closest('.handle, .drag-handle, .side-settings, .snap-paperclip, .toolbar')) return;
-  const id = target.closest<HTMLElement>('.drag-wrapper')?.dataset.uuid;
+  if (target.closest(".handle, .drag-handle, .side-settings, .snap-paperclip, .toolbar")) return;
+  const id = target.closest<HTMLElement>(".drag-wrapper")?.dataset.uuid;
   if (id && state.items.some((item) => item.uuid === id)) {
     if (!isEditMode.value) return;
     selectOnClick(id, e);
@@ -3638,7 +3658,7 @@ const handleCanvasClick = (e: MouseEvent) => {
 
 // 选中由 click 统一处理，所以 focusin 只提升层级
 const handleCanvasFocusin = (e: FocusEvent) => {
-  const wrapper = (e.target as HTMLElement).closest<HTMLElement>('.drag-wrapper');
+  const wrapper = (e.target as HTMLElement).closest<HTMLElement>(".drag-wrapper");
   const id = wrapper?.dataset.uuid;
   if (!id || !isEditMode.value) return;
   if (!state.items.some((item) => item.uuid === id)) return;
@@ -3678,7 +3698,7 @@ watch(
   (ids) => {
     const idSet = new Set(ids);
     linkedPairs.value = new Set(
-      Array.from(linkedPairs.value).filter((k) => k.split('|').every((id) => idSet.has(id))),
+      Array.from(linkedPairs.value).filter((k) => k.split("|").every((id) => idSet.has(id))),
     );
     // 块删除后其滚动记录也失效，所以一并清理
     Array.from(virtualScrolls.keys()).forEach((id) => {
@@ -3690,10 +3710,10 @@ watch(
 
 // 编辑器嵌在块内拿不到画布选中态，所以选中集变化时派发全局事件
 watch(
-  () => [...state.selectedIds].sort().join(','),
+  () => [...state.selectedIds].sort().join(","),
   () =>
     window.dispatchEvent(
-      new CustomEvent('Mindrizzle:block-selection', {
+      new CustomEvent("Mindrizzle:block-selection", {
         detail: { uuids: [...state.selectedIds] },
       }),
     ),
@@ -3815,7 +3835,7 @@ const itemsBounds = computed(() => {
 
 // 鼠标处不重叠用鼠标处、重叠则自动排列；添加与预览共用
 const resolveAddSpot = (
-  key: CanvasItem['component'],
+  key: CanvasItem["component"],
   at?: { x: number; y: number },
 ): { spot: { x: number; y: number } } => {
   const meta = componentMetaOf(key);
@@ -3835,7 +3855,7 @@ const resolveAddSpot = (
 };
 
 const addComponent = (
-  key: CanvasItem['component'],
+  key: CanvasItem["component"],
   at?: { x: number; y: number },
   config?: WidgetConfig,
   // 插入块抽出时沿用原 uuid，组件数据目录直接复用，不用等异步复制
@@ -3949,7 +3969,7 @@ const isBlockNearViewport = (item: CanvasItem): boolean => {
 
 // 焦点在块内时销毁实例会丢光标与未提交输入，所以按 activeElement 反查（整轮只查一次）
 const focusedUuid = (): string | null =>
-  (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.drag-wrapper')?.dataset
+  (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".drag-wrapper")?.dataset
     .uuid ?? null;
 
 // 选中/拖拽/resize/popup/联结落点都依赖活实例，所以在可见性之外额外固定
@@ -3963,11 +3983,11 @@ const isBlockPinned = (item: CanvasItem): boolean =>
 
 // 克隆里残留的 contenteditable/tabindex 会让快照仍可聚焦与输入，所以要剔除
 const sanitizeSnapshot = (html: string): string => {
-  const holder = document.createElement('template');
+  const holder = document.createElement("template");
   holder.innerHTML = html;
-  holder.content.querySelectorAll('[contenteditable], [tabindex]').forEach((el) => {
-    el.removeAttribute('contenteditable');
-    el.removeAttribute('tabindex');
+  holder.content.querySelectorAll("[contenteditable], [tabindex]").forEach((el) => {
+    el.removeAttribute("contenteditable");
+    el.removeAttribute("tabindex");
   });
   return holder.innerHTML;
 };
@@ -3975,11 +3995,11 @@ const sanitizeSnapshot = (html: string): string => {
 // 可滚动层的类名在两种组件里都稳定（.editor-scroll / .edit-layer / .highlight-layer），所以按类名 + 序号定位
 const scrollRecordsOf = (root: HTMLElement): ScrollRecord[] => {
   const records: ScrollRecord[] = [];
-  Array.from(root.querySelectorAll<HTMLElement>('*')).forEach((el) => {
+  Array.from(root.querySelectorAll<HTMLElement>("*")).forEach((el) => {
     if (el.scrollTop <= 0 && el.scrollLeft <= 0) return;
     const selector = Array.from(el.classList)
       .map((name) => `.${name}`)
-      .join('');
+      .join("");
     if (!selector) return;
     const peers = Array.from(root.querySelectorAll<HTMLElement>(selector));
     records.push({
@@ -3997,7 +4017,7 @@ const virtualizeBlock = (item: CanvasItem): string => {
   const root = canvasRef.value?.querySelector<HTMLElement>(
     `.drag-wrapper[data-uuid="${item.uuid}"] .inner-component`,
   );
-  if (!root) return '';
+  if (!root) return "";
   const inst = componentRefs.value[item.uuid];
   const config = inst?.flushConfig?.() ?? inst?.saveConfig?.();
   if (config) item.config = { ...item.config, ...config } as WidgetConfig;
@@ -4128,7 +4148,7 @@ const save = () => {
 
 // 对缺失字段兜底
 const normalizeLoadedItem = (it: any): CanvasItem => {
-  const component: CanvasItem['component'] = blockDefinitionOf(it.component as string)
+  const component: CanvasItem["component"] = blockDefinitionOf(it.component as string)
     ? (it.component as string)
     : DEFAULT_COMPONENT_KEY;
   const layout: Rect = {
@@ -4139,12 +4159,12 @@ const normalizeLoadedItem = (it: any): CanvasItem => {
     ...(it.layout ?? {}),
   };
   // 坐标异常会使块丢失，所以一律归 0
-  layout.x = typeof layout.x === 'number' ? layout.x : 0;
-  layout.y = typeof layout.y === 'number' ? layout.y : 0;
+  layout.x = typeof layout.x === "number" ? layout.x : 0;
+  layout.y = typeof layout.y === "number" ? layout.y : 0;
   const arranged = it.arranged !== false;
   // 块对象须保持原始对象（拖拽逐帧写 layout 不该触发重渲染），所以 markRaw
   return markRaw({
-    uuid: typeof it.uuid === 'string' && it.uuid ? it.uuid : generateBlockUuid(),
+    uuid: typeof it.uuid === "string" && it.uuid ? it.uuid : generateBlockUuid(),
     component,
     config: (it.config ?? componentMetaOf(component)?.defaultConfig() ?? {}) as WidgetConfig,
     layout,
@@ -4166,8 +4186,8 @@ const load = async (raw: string) => {
     origin.y = 0;
   } else if (parsed && Array.isArray(parsed.items)) {
     state.items = parsed.items.map(normalizeLoadedItem);
-    origin.x = typeof parsed.origin?.x === 'number' ? parsed.origin.x : 0;
-    origin.y = typeof parsed.origin?.y === 'number' ? parsed.origin.y : 0;
+    origin.x = typeof parsed.origin?.x === "number" ? parsed.origin.x : 0;
+    origin.y = typeof parsed.origin?.y === "number" ? parsed.origin.y : 0;
   } else {
     return;
   }
@@ -4180,7 +4200,7 @@ const load = async (raw: string) => {
   reconcileVirtualBlocks();
   // 曲别针链接随文档持久化（watcher 会过滤失效链接）
   linkedPairs.value = new Set(
-    Array.isArray(parsed.links) ? parsed.links.filter((k: unknown) => typeof k === 'string') : [],
+    Array.isArray(parsed.links) ? parsed.links.filter((k: unknown) => typeof k === "string") : [],
   );
   annotations.value = normalizeAnnotations(
     parsed.annotations,
@@ -4218,7 +4238,7 @@ const copySelection = (): ClipboardSnapshot | null => {
       layout: { ...item.layout },
       arranged: item.arranged,
     })),
-    links: Array.from(linkedPairs.value).filter((key) => key.split('|').every((id) => ids.has(id))),
+    links: Array.from(linkedPairs.value).filter((key) => key.split("|").every((id) => ids.has(id))),
   };
 };
 
@@ -4241,8 +4261,8 @@ const isSameNote = (source: ClipboardSource): boolean => {
   const current = getCurrentNote();
   return (
     current.fileName === source.fileName &&
-    (current.dir ?? '') === (source.dir ?? '') &&
-    (current.filePath ?? '') === (source.filePath ?? '')
+    (current.dir ?? "") === (source.dir ?? "") &&
+    (current.filePath ?? "") === (source.filePath ?? "")
   );
 };
 
@@ -4307,7 +4327,7 @@ const buildPastedItem = (
 
 const linkPastedPairs = (links: string[], uuidMap: Map<string, string>): void => {
   links.forEach((key) => {
-    const [first, second] = key.split('|');
+    const [first, second] = key.split("|");
     const nextFirst = uuidMap.get(first);
     const nextSecond = uuidMap.get(second);
     if (nextFirst && nextSecond) linkedPairs.value.add(pairKey(nextFirst, nextSecond));
@@ -4382,61 +4402,69 @@ onMounted(() => {
   refreshViewRect();
   nextTick(refreshLayout);
   scheduleVirtualReconcile();
-  canvasContainerRef.value?.addEventListener('mousedown', handleCanvasMouseDownCapture, true);
-  window.addEventListener('mousedown', onGlobalMouseDownCapture, true);
-  window.addEventListener('mousedown', trackLeftButtonDown, true);
-  window.addEventListener('pointerdown', onCanvasTouchPointerDown, true);
-  window.addEventListener('pointermove', onCanvasTouchPointerMove, true);
-  window.addEventListener('pointerup', onCanvasTouchPointerUp, true);
-  window.addEventListener('mouseup', trackLeftButtonUp, true);
-  window.addEventListener('mouseup', onRightClickTextSelectionMouseUp, true);
-  window.addEventListener('resize', onResize);
+  // 侧栏/路由布局会改容器宽而不触发 window resize，换算系数会失效，所以直接观测容器
+  containerObserver = new ResizeObserver(() => {
+    invalidateCanvasScaleCache();
+    refreshViewRect();
+  });
+  if (canvasContainerRef.value) containerObserver.observe(canvasContainerRef.value);
+  canvasContainerRef.value?.addEventListener("mousedown", handleCanvasMouseDownCapture, true);
+  window.addEventListener("mousedown", onGlobalMouseDownCapture, true);
+  window.addEventListener("mousedown", trackLeftButtonDown, true);
+  window.addEventListener("pointerdown", onCanvasTouchPointerDown, true);
+  window.addEventListener("pointermove", onCanvasTouchPointerMove, true);
+  window.addEventListener("pointerup", onCanvasTouchPointerUp, true);
+  window.addEventListener("mouseup", trackLeftButtonUp, true);
+  window.addEventListener("mouseup", onRightClickTextSelectionMouseUp, true);
+  window.addEventListener("resize", onResize);
   // ProseMirror 会冒泡拦截 mousemove，所以监听用捕获阶段
-  window.addEventListener('mousemove', updateSelection, true);
-  window.addEventListener('mouseup', finishSelection);
-  window.addEventListener('mousemove', updatePan, true);
-  window.addEventListener('mouseup', stopPan);
-  window.addEventListener('contextmenu', preventContextMenu);
-  window.addEventListener('mousemove', updateMousePos, true);
+  window.addEventListener("mousemove", updateSelection, true);
+  window.addEventListener("mouseup", finishSelection);
+  window.addEventListener("mousemove", updatePan, true);
+  window.addEventListener("mouseup", stopPan);
+  window.addEventListener("contextmenu", preventContextMenu);
+  window.addEventListener("mousemove", updateMousePos, true);
   // 触屏拖动不派发 mousemove，autoPan 依赖 lastMouse 会永远读到旧值
-  window.addEventListener('pointermove', updateMousePos, true);
-  window.addEventListener('Mindrizzle:canvas-pan', onCanvasPanEvent);
-  window.addEventListener('Mindrizzle:extract-component', onExtractComponent);
-  window.addEventListener('Mindrizzle:block-popup', onBlockPopupChange);
-  window.addEventListener('Mindrizzle:block-popup-top', onBlockPopupTopChange);
-  window.addEventListener('Mindrizzle:block-handle-active', onBlockHandleActiveChange);
-  window.addEventListener('blur', abortSessions);
-  window.addEventListener('pointercancel', abortSessions);
+  window.addEventListener("pointermove", updateMousePos, true);
+  window.addEventListener("Mindrizzle:canvas-pan", onCanvasPanEvent);
+  window.addEventListener("Mindrizzle:extract-component", onExtractComponent);
+  window.addEventListener("Mindrizzle:block-popup", onBlockPopupChange);
+  window.addEventListener("Mindrizzle:block-popup-top", onBlockPopupTopChange);
+  window.addEventListener("Mindrizzle:block-handle-active", onBlockHandleActiveChange);
+  window.addEventListener("blur", abortSessions);
+  window.addEventListener("pointercancel", abortSessions);
 });
 
 onUnmounted(() => {
   abortTouchGestures();
   cancelPreviewFrame();
-  hoverPointerQuery.removeEventListener('change', syncHoverPointer);
+  containerObserver?.disconnect();
+  containerObserver = null;
+  hoverPointerQuery.removeEventListener("change", syncHoverPointer);
   if (geometryRafId) cancelAnimationFrame(geometryRafId);
   if (virtualRafId) cancelAnimationFrame(virtualRafId);
-  canvasContainerRef.value?.removeEventListener('mousedown', handleCanvasMouseDownCapture, true);
-  window.removeEventListener('mousedown', onGlobalMouseDownCapture, true);
-  window.removeEventListener('mousedown', trackLeftButtonDown, true);
-  window.removeEventListener('pointerdown', onCanvasTouchPointerDown, true);
-  window.removeEventListener('pointermove', onCanvasTouchPointerMove, true);
-  window.removeEventListener('pointerup', onCanvasTouchPointerUp, true);
-  window.removeEventListener('mouseup', trackLeftButtonUp, true);
-  window.removeEventListener('mouseup', onRightClickTextSelectionMouseUp, true);
-  window.removeEventListener('resize', onResize);
-  window.removeEventListener('mousemove', updateSelection, true);
-  window.removeEventListener('mouseup', finishSelection);
-  window.removeEventListener('mousemove', updatePan, true);
-  window.removeEventListener('mouseup', stopPan);
-  window.removeEventListener('contextmenu', preventContextMenu);
-  window.removeEventListener('mousemove', updateMousePos, true);
-  window.removeEventListener('pointermove', updateMousePos, true);
-  window.removeEventListener('Mindrizzle:canvas-pan', onCanvasPanEvent);
-  window.removeEventListener('Mindrizzle:extract-component', onExtractComponent);
-  window.removeEventListener('Mindrizzle:block-popup', onBlockPopupChange);
-  window.removeEventListener('Mindrizzle:block-popup-top', onBlockPopupTopChange);
-  window.removeEventListener('Mindrizzle:block-handle-active', onBlockHandleActiveChange);
-  window.removeEventListener('pointercancel', abortSessions);
+  canvasContainerRef.value?.removeEventListener("mousedown", handleCanvasMouseDownCapture, true);
+  window.removeEventListener("mousedown", onGlobalMouseDownCapture, true);
+  window.removeEventListener("mousedown", trackLeftButtonDown, true);
+  window.removeEventListener("pointerdown", onCanvasTouchPointerDown, true);
+  window.removeEventListener("pointermove", onCanvasTouchPointerMove, true);
+  window.removeEventListener("pointerup", onCanvasTouchPointerUp, true);
+  window.removeEventListener("mouseup", trackLeftButtonUp, true);
+  window.removeEventListener("mouseup", onRightClickTextSelectionMouseUp, true);
+  window.removeEventListener("resize", onResize);
+  window.removeEventListener("mousemove", updateSelection, true);
+  window.removeEventListener("mouseup", finishSelection);
+  window.removeEventListener("mousemove", updatePan, true);
+  window.removeEventListener("mouseup", stopPan);
+  window.removeEventListener("contextmenu", preventContextMenu);
+  window.removeEventListener("mousemove", updateMousePos, true);
+  window.removeEventListener("pointermove", updateMousePos, true);
+  window.removeEventListener("Mindrizzle:canvas-pan", onCanvasPanEvent);
+  window.removeEventListener("Mindrizzle:extract-component", onExtractComponent);
+  window.removeEventListener("Mindrizzle:block-popup", onBlockPopupChange);
+  window.removeEventListener("Mindrizzle:block-popup-top", onBlockPopupTopChange);
+  window.removeEventListener("Mindrizzle:block-handle-active", onBlockHandleActiveChange);
+  window.removeEventListener("pointercancel", abortSessions);
 });
 
 // #region 导出快照
@@ -4449,19 +4477,19 @@ const EXPORT_POLL_MS = 80;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const prepareMermaidPreview = (root: HTMLElement): void => {
-  root.querySelectorAll<HTMLElement>('.mermaid-block').forEach((block) => {
-    if (!block.querySelector('.mermaid-source')) return;
-    const toggle = Array.from(block.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('预览图表'),
+  root.querySelectorAll<HTMLElement>(".mermaid-block").forEach((block) => {
+    if (!block.querySelector(".mermaid-source")) return;
+    const toggle = Array.from(block.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("预览图表"),
     );
     toggle?.click();
   });
 };
 
 const isMermaidReady = (root: HTMLElement): boolean =>
-  Array.from(root.querySelectorAll('.mermaid-block')).every(
+  Array.from(root.querySelectorAll(".mermaid-block")).every(
     (block) =>
-      !!block.querySelector('.mermaid-preview svg') || !!block.querySelector('.mermaid-error'),
+      !!block.querySelector(".mermaid-preview svg") || !!block.querySelector(".mermaid-error"),
   );
 
 // 图片与 Mermaid 都是异步落 DOM，静默一小段时间再抓快照才不会是空白
@@ -4475,7 +4503,7 @@ async function waitForExportStable(root: HTMLElement): Promise<void> {
   observer.observe(root, { subtree: true, childList: true, attributes: true });
   while (performance.now() < deadline) {
     await wait(EXPORT_POLL_MS);
-    const isImageReady = Array.from(root.querySelectorAll('img')).every((img) => img.complete);
+    const isImageReady = Array.from(root.querySelectorAll("img")).every((img) => img.complete);
     const isLongEnough = performance.now() - startedAt >= EXPORT_MIN_WAIT_MS;
     const isSettled = performance.now() - lastMutation >= EXPORT_SETTLE_MIN_MS;
     if (isImageReady && isMermaidReady(root) && isLongEnough && isSettled) break;
@@ -4502,7 +4530,7 @@ const exportBoundsOf = (): ExportBounds => {
 // 导出前临时取消虚拟化，否则视口外的块只有快照、拿不到完整块壳
 async function buildExportSnapshot(): Promise<ExportCanvasSnapshot> {
   const root = canvasRef.value;
-  if (!root) throw new Error('画布尚未挂载');
+  if (!root) throw new Error("画布尚未挂载");
   const previousSnapshots = virtualSnapshots.value;
   const wasEditMode = isEditMode.value;
   virtualSnapshots.value = {};

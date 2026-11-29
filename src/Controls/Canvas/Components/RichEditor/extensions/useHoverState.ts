@@ -1,9 +1,10 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue';
-import type { Editor } from '@prosekit/core';
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { Editor } from "@prosekit/core";
 import {
   getBlockEl,
   getBlockRect,
   getCanvasViewportRect,
+  getCanvasZoom,
   getClipRect,
   getScrollEl,
   getVisibleBlockRectInViewport,
@@ -16,7 +17,8 @@ import {
   layoutToViewportY,
   getRealPointer,
   viewportToLayout,
-} from './blockHandleUtils';
+} from "./blockHandleUtils";
+import { bindEditorGlobalEvent } from "./editorGlobalEvents";
 
 export interface HoveredBlock {
   node: unknown;
@@ -25,7 +27,7 @@ export interface HoveredBlock {
 
 export function useHoverState(
   editor: Editor | null,
-  dir: 'ltr' | 'rtl',
+  dir: "ltr" | "rtl",
   getStore: (el?: Element | null) => any,
   getOverlayStore?: (el?: Element | null) => any,
 ) {
@@ -38,22 +40,14 @@ export function useHoverState(
   const placementVersion = ref(0);
   let placementScrollEl: HTMLElement | null = null;
 
+  // hoveredBlock 是粘滞的（拖拽源要用），只有 popup 真正显示时才需要重算 placement
   const refreshPlacement = () => {
-    if (hoveredBlock.value) placementVersion.value += 1;
+    if (activeHover.value) placementVersion.value += 1;
   };
 
-  function zoomFromStyle(): number {
-    const dom = getView(editor)?.dom as HTMLElement | undefined;
-    const parsed = Number.parseFloat(
-      dom ? getComputedStyle(dom).getPropertyValue('--canvas-zoom') : '',
-    );
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-  }
-
-  // 逐帧读 computed style 会带来 N 次强制样式重算，所以优先取事件 detail 的 zoom，值未变则早返回
-  const readCanvasZoom = (event?: Event) => {
-    const detailZoom = (event as CustomEvent<{ zoom?: number }> | undefined)?.detail?.zoom;
-    const next = typeof detailZoom === 'number' && detailZoom > 0 ? detailZoom : zoomFromStyle();
+  // 逐块读 computed style 会在新块挂载时把整个文档的样式重算一遍，所以只读按画布缓存的 zoom
+  const syncCanvasZoom = () => {
+    const next = getCanvasZoom(getView(editor));
     if (next === canvasZoom.value) return;
     canvasZoom.value = next;
     if (next === 1) stopKeepAlive();
@@ -72,13 +66,13 @@ export function useHoverState(
       clientX: viewportToLayout(view, clientX) + jitter,
       clientY: viewportToLayout(view, clientY) + jitter,
       pointerId: 1,
-      pointerType: 'mouse',
+      pointerType: "mouse",
       isPrimary: true,
     };
-    dom.dispatchEvent(new PointerEvent('pointermove', init));
+    dom.dispatchEvent(new PointerEvent("pointermove", init));
     const enterInit: PointerEventInit = { ...init, bubbles: false };
-    dom.dispatchEvent(new PointerEvent('pointerenter', enterInit));
-    document.dispatchEvent(new PointerEvent('pointerenter', enterInit));
+    dom.dispatchEvent(new PointerEvent("pointerenter", enterInit));
+    document.dispatchEvent(new PointerEvent("pointerenter", enterInit));
   }
 
   // stateChange 在缩放环境偶发滞后，所以用事件目标 + posAtDOM 自解析；
@@ -98,7 +92,7 @@ export function useHoverState(
   }
 
   const HOVER_UI_SELECTOR =
-    '.block-handle-popup, .block-handle-positioner, .floating-handle, .side-settings, .handle';
+    ".block-handle-popup, .block-handle-positioner, .floating-handle, .side-settings, .handle";
 
   const storeOf = () => getStore(findPositionerEl(getView(editor)));
   const overlayOf = () => getOverlayStore?.(findPositionerEl(getView(editor)));
@@ -112,6 +106,7 @@ export function useHoverState(
   const startKeepAlive = () => {
     if (canvasZoom.value === 1 || keepAliveTimer) return;
     keepAliveTimer = setInterval(() => {
+      if (document.body.classList.contains("canvas-panning")) return;
       const { x, y } = getRealPointer();
       if (Number.isNaN(x)) return;
       jitterFlip = !jitterFlip;
@@ -149,12 +144,14 @@ export function useHoverState(
 
   const onPointerResolve = (event: PointerEvent) => {
     if (!event.isTrusted) return;
-    const target = event.target as HTMLElement | null;
     const dom = getView(editor)?.dom as HTMLElement | null;
     if (!dom) return;
+    const target = event.target as HTMLElement | null;
     const hit = target && dom.contains(target) ? rowAtElement(target) : null;
     if (hit) {
       cancelHoverClear();
+      // 同一行内移动不重设：refs 换新对象会让 placement、hoverUi 与 block-handle 的 watch 每帧重跑并强制测量
+      if (activeHover.value?.pos === hit.row.pos) return;
       hoveredBlock.value = hit.row;
       activeHover.value = hit.row;
       startKeepAlive();
@@ -162,6 +159,8 @@ export function useHoverState(
       overlayOf()?.setAnchorElement?.(makeRowAnchor(hit.el));
       return;
     }
+    // 本实例没有显示中的 hover 时浮层不可能存在，省掉每块每次 pointermove 的 closest 多类名匹配
+    if (!activeHover.value) return;
     // 指针在浮层（popup/手柄）上：保持 hover
     if (target?.closest?.(HOVER_UI_SELECTOR)) {
       cancelHoverClear();
@@ -179,33 +178,68 @@ export function useHoverState(
   const onZoomPointerMove = (event: PointerEvent) => {
     // 伪 pointermove 坐标是 -9999，所以不能当作指针位置
     if (!event.isTrusted || canvasZoom.value === 1) return;
-    const view = getView(editor);
-    if (!view?.dom) return;
+    if (!getView(editor)?.dom) return;
     // 真实事件带视口坐标、且处理在合成事件之后会覆盖 popup 位置，所以须 stopPropagation（拖拽监听同节点捕获阶段，不受影响）
     event.stopPropagation();
     forwardPointerMove(event.clientX, event.clientY);
   };
 
+  // 一次性监听里先同步 zoom 再决定是否重放（共享派发已按归属块过滤，无需再判 dom.contains）
+  const onPointerMove = (event: PointerEvent) => {
+    syncCanvasZoom();
+    // 平移中 popup 被全局隐藏，逐帧重算 hover 与 popup 位置都是白工
+    if (document.body.classList.contains("canvas-panning")) return;
+    onZoomPointerMove(event);
+    onPointerResolve(event);
+  };
+
+  const onCanvasTransform = () => {
+    syncCanvasZoom();
+    // 平移中 popup 已隐藏，落定时才需要按新位置重算 placement
+    if (document.body.classList.contains("canvas-panning")) return;
+    refreshPlacement();
+  };
+
+  let unbindPointer = () => {};
+  let unbindTransform = () => {};
+  let unbindResize = () => {};
+  let unbindScroll = () => {};
+
   onMounted(() => {
-    readCanvasZoom();
-    placementScrollEl = getScrollEl(getView(editor));
-    placementScrollEl?.addEventListener('scroll', refreshPlacement, {
-      passive: true,
+    const entryDom = () => getView(editor)?.dom ?? null;
+    unbindPointer = bindEditorGlobalEvent(
+      window,
+      "pointermove",
+      {
+        dom: entryDom,
+        isActive: () => !!activeHover.value,
+        onEvent: onPointerMove as (e: Event) => void,
+      },
+      { capture: true },
+    );
+    unbindTransform = bindEditorGlobalEvent(window, "Mindrizzle:canvas-transform", {
+      dom: entryDom,
+      isActive: () => !!activeHover.value,
+      onEvent: onCanvasTransform,
     });
-    window.addEventListener('resize', refreshPlacement);
-    window.addEventListener('Mindrizzle:canvas-transform', refreshPlacement);
-    window.addEventListener('pointermove', onZoomPointerMove, true);
-    window.addEventListener('pointermove', onPointerResolve, true);
-    window.addEventListener('Mindrizzle:canvas-transform', readCanvasZoom);
+    unbindResize = bindEditorGlobalEvent(window, "resize", {
+      dom: entryDom,
+      isActive: () => !!activeHover.value,
+      onEvent: refreshPlacement,
+    });
+    const scrollEl = getScrollEl(getView(editor));
+    if (scrollEl) {
+      placementScrollEl = scrollEl;
+      placementScrollEl.addEventListener("scroll", refreshPlacement, { passive: true });
+      unbindScroll = () => placementScrollEl?.removeEventListener("scroll", refreshPlacement);
+    }
   });
 
   onUnmounted(() => {
-    placementScrollEl?.removeEventListener('scroll', refreshPlacement);
-    window.removeEventListener('resize', refreshPlacement);
-    window.removeEventListener('Mindrizzle:canvas-transform', refreshPlacement);
-    window.removeEventListener('pointermove', onZoomPointerMove, true);
-    window.removeEventListener('pointermove', onPointerResolve, true);
-    window.removeEventListener('Mindrizzle:canvas-transform', readCanvasZoom);
+    unbindPointer();
+    unbindTransform();
+    unbindResize();
+    unbindScroll();
     cancelHoverClear();
     stopKeepAlive();
   });
@@ -213,7 +247,7 @@ export function useHoverState(
   function onBlockStateChange(event: Event) {
     const detail = (event as CustomEvent).detail as HoveredBlock | null;
     // 拖拽需跨编辑器全局抑制 popup/高亮
-    if (document.body.classList.contains('block-handle-dragging')) {
+    if (document.body.classList.contains("block-handle-dragging")) {
       activeHover.value = null;
       stopKeepAlive();
       return;
@@ -223,6 +257,8 @@ export function useHoverState(
       stopKeepAlive();
       return;
     }
+    // 扩展会随指针在行内移动反复派发同一行，重复写 refs 会触发逐帧重算
+    if (activeHover.value?.pos === detail.pos) return;
     activeHover.value = detail;
     hoveredBlock.value = detail;
     startKeepAlive();
@@ -231,25 +267,25 @@ export function useHoverState(
   // 留出 4px 余量，避免空间判断被边界像素误差影响
   const POPUP_GAP = 4;
 
-  type PopupPlacement = 'left' | 'right' | 'top' | 'bottom';
+  type PopupPlacement = "left" | "right" | "top" | "bottom";
   type PlacementSpaces = Record<PopupPlacement, number>;
 
-  const horizontalPlacementOf = (view: any, fallback: 'left' | 'right'): 'left' | 'right' => {
+  const horizontalPlacementOf = (view: any, fallback: "left" | "right"): "left" | "right" => {
     const editorDom = view?.dom as HTMLElement | null;
-    const widget = editorDom?.closest('.drag-wrapper') as HTMLElement | null;
-    const container = editorDom?.closest('.canvas-container') as HTMLElement | null;
+    const widget = editorDom?.closest(".drag-wrapper") as HTMLElement | null;
+    const container = editorDom?.closest(".canvas-container") as HTMLElement | null;
     if (!widget || !container) return fallback;
     const widgetRect = widget.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
     const left = layoutToViewportX(view, widgetRect.left);
     const right = layoutToViewportX(view, widgetRect.right);
-    return (left + right) / 2 < (containerRect.left + containerRect.right) / 2 ? 'right' : 'left';
+    return (left + right) / 2 < (containerRect.left + containerRect.right) / 2 ? "right" : "left";
   };
 
-  const placementOrderOf = (view: any, fallback: 'left' | 'right'): PopupPlacement[] => {
+  const placementOrderOf = (view: any, fallback: "left" | "right"): PopupPlacement[] => {
     const preferred = horizontalPlacementOf(view, fallback);
-    const opposite = preferred === 'left' ? 'right' : 'left';
-    return [preferred, opposite, 'top', 'bottom'];
+    const opposite = preferred === "left" ? "right" : "left";
+    return [preferred, opposite, "top", "bottom"];
   };
 
   const prioritizeVisibleEdges = (
@@ -259,10 +295,10 @@ export function useHoverState(
   ): PopupPlacement[] => {
     if (!full) return order;
     const clipped: PopupPlacement[] = [];
-    if (full.top < clip.top) clipped.push('bottom');
-    if (full.bottom > clip.bottom) clipped.push('top');
-    if (full.left < clip.left) clipped.push('right');
-    if (full.right > clip.right) clipped.push('left');
+    if (full.top < clip.top) clipped.push("bottom");
+    if (full.bottom > clip.bottom) clipped.push("top");
+    if (full.left < clip.left) clipped.push("right");
+    if (full.right > clip.right) clipped.push("left");
     return [...new Set([...clipped, ...order])];
   };
 
@@ -291,9 +327,9 @@ export function useHoverState(
     );
   };
 
-  const handlePlacement = computed<'left' | 'right' | 'top' | 'bottom'>(() => {
+  const handlePlacement = computed<"left" | "right" | "top" | "bottom">(() => {
     void placementVersion.value;
-    const fallback: 'left' | 'right' = dir === 'rtl' ? 'right' : 'left';
+    const fallback: "left" | "right" = dir === "rtl" ? "right" : "left";
     if (!hoveredBlock.value) return fallback;
 
     const view = getView(editor);

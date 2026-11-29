@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-22 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 00 系统全景
 
@@ -43,6 +43,7 @@ flowchart TB
 
   subgraph Utils["工具层"]
     BHU["blockHandleUtils.ts"]
+    EGE["editorGlobalEvents.ts<br/>富文本全局事件共享派发"]
     EXP["utils/noteExport/"]
   end
 
@@ -115,6 +116,9 @@ flowchart LR
   UHS --> BHU
   UHU --> BHU
   UBD --> BHU
+  UHS --> EGE["editorGlobalEvents.ts"]
+  UHU --> EGE
+  RTE --> EGE
   RDI --> RDIP["row-drop-indicator.ts"]
 ```
 
@@ -125,7 +129,7 @@ flowchart LR
 - **浮层几何**：blockFloatGeometry 是拖拽栏/设置栏/遮罩几何与 z 的唯一来源，画布命中测试与 basRichTextEditor / EditableCodeBlock 在自己的定义里使用 base，并自行处理 config、可变形、设置 UI 与自动高度；ResizeBox 提供缩放手柄。
 - **浮层几何**：blockFloatGeometry 是拖拽栏/设置栏/遮罩几何与 z 的唯一来源，画布命中测试与 base 渲染共用。
 - **控制器契约**：canvasComponentControllers 定义块内组件向画布申请移动/改尺寸/平移/缩放/读视图的接口（provide/inject），自动高度与光标跟随都由块组件自己调用
-- **工具层**：blockHandleUtils 是编辑器侧唯一坐标与几何入口；noteExport 负责把画布克隆清洗成独立 HTML / 分页 PDF（见 13-export）。
+- **工具层**：blockHandleUtils 是编辑器侧唯一坐标与几何入口；editorGlobalEvents 把富文本相关的 window/document 监听收敛成全局共享派发（见 09-perf 图 9.1b）；noteExport 负责把画布克隆清洗成独立 HTML / 分页 PDF（见 13-export）。
 - **批注层**：AnnotationLayer 只负责绘制与指针会话，annotationModel 提供连接线端点/贝塞尔/命中几何；数据存于 MdrCanvas 并随 `body.json` 持久化（见 12-annotation）。
 
 ## 维护提示

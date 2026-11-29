@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-08 -->
+<!-- 最后验证: 2026-11-29 -->
 
 # 06 悬浮手柄与 popup
 
@@ -6,8 +6,8 @@
 
 ```mermaid
 flowchart TD
-  A["真实 pointermove"] --> B["useHoverState onPointerResolve（捕获）"]
-  B --> C{"event.isTrusted?"}
+  A["真实 pointermove"] --> B["共享派发：只到归属块与 hover 中的块"] --> B2["useHoverState onPointerResolve"]
+  B2 --> C{"event.isTrusted?"}
   C -->|否| Z["忽略"]
   C -->|是| D["rowAtElement(target)"]
   D --> E{"命中块内？"}
@@ -16,7 +16,9 @@ flowchart TD
   G --> H["startKeepAlive()"]
   H --> I["storeOf().hoverState.set(row)"]
   I --> J["overlayOf().setAnchorElement(makeRowAnchor)"]
-  E -->|否| K{"target.closest HOVER_UI_SELECTOR?"}
+  E -->|否| K0{"activeHover 为空？"}
+  K0 -->|是| Z2["提前返回（本块无浮层，省掉 closest 匹配）"]
+  K0 -->|否| K{"target.closest HOVER_UI_SELECTOR?"}
   K -->|是| F
   K -->|否| L["延迟 150ms 清空 activeHover"]
 ```
@@ -25,7 +27,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["真实 pointermove"] --> B["onZoomPointerMove（捕获）"]
+  A["真实 pointermove"] --> B["onPointerMove（共享派发）"]
   B --> C{"canvasZoom === 1?"}
   C -->|是| Z["忽略"]
   C -->|否| D["event.stopPropagation()"]
@@ -37,6 +39,8 @@ flowchart TD
 ```
 
 > ProseKit 只认布局坐标、真实指针是视口坐标，所以 zoom≠1 时拦下真实事件、改喂换算后的合成 pointermove。
+> zoom 取按画布缓存的 `getCanvasZoom`（与坐标换算共用一份缓存），不再逐块 `getComputedStyle`。
+> 事件已由共享派发过滤到归属块/交互块，不再需要逐块判 `dom.contains`。
 
 ## 图 6.3 popup 定位选择 handlePlacement
 
@@ -109,6 +113,12 @@ flowchart TD
   F -->|是| G["派发 Mindrizzle:block-popup<br/>{open: true, uuid}"]
   F -->|否| H["派发 open: false"]
 ```
+
+## 图 6.7 手势期间收起 popup
+
+`body.canvas-panning` 与 `body.block-handle-dragging` 都会全局隐藏 `.block-handle-popup` 与行高亮；
+平移期间 `useHoverState` 跳过 hover 重算与 pointermove 重放、`useHoverUi` 跳过几何测量，
+`isPanning` 落定时额外补派一次 `Mindrizzle:canvas-transform` 让位置立即归位（见图 7.3b）。
 
 ## 维护提示
 
