@@ -1,13 +1,16 @@
-import { onMounted, onUnmounted, ref } from 'vue';
-import type { Ref } from 'vue';
-import type { Editor } from '@prosekit/core';
-import { TextSelection } from 'prosekit/pm/state';
+import { onMounted, onUnmounted, ref } from "vue";
+import type { Ref } from "vue";
+import type { Editor } from "@prosekit/core";
+import { TextSelection } from "prosekit/pm/state";
 
-import { getView, layoutToCanvasCss } from './blockHandleUtils';
-import { uniqueClientRects } from './textSelectionRects';
-import type { TextRect } from './textSelectionRects';
+import { getView, layoutToCanvasCss } from "./blockHandleUtils";
+import { uniqueClientRects } from "./textSelectionRects";
+import type { TextRect } from "./textSelectionRects";
 
 export type TextSelectionRect = TextRect;
+
+const EMBED_SELECTOR = "[data-node-view-root]";
+const EMBED_SPANNING_CLASS = "is-embed-spanning";
 
 interface TextSelectionHighlightOptions {
   editor: Editor;
@@ -25,7 +28,38 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
     node instanceof HTMLElement ? node : node.parentElement;
 
   const isEmbeddedSelection = (range: Range): boolean =>
-    !!elementOf(range.commonAncestorContainer)?.closest('[data-node-view-root]');
+    !!elementOf(range.commonAncestorContainer)?.closest(EMBED_SELECTOR);
+
+  // 节点视图根是 display:contents，自身没有盒子，只能按子元素并集取真实包围盒
+  const boxOf = (el: HTMLElement): TextRect | null => {
+    const boxes = Array.from(el.children)
+      .map((child) => (child as HTMLElement).getBoundingClientRect())
+      .filter((rect) => rect.width > 0 && rect.height > 0);
+    if (!boxes.length) return null;
+    const left = Math.min(...boxes.map((rect) => rect.left));
+    const top = Math.min(...boxes.map((rect) => rect.top));
+    const right = Math.max(...boxes.map((rect) => rect.right));
+    const bottom = Math.max(...boxes.map((rect) => rect.bottom));
+    return { left, top, width: right - left, height: bottom - top };
+  };
+
+  // 只认被选区跨越的内嵌块：选区完全落在块内时仍交给块自己的原生选区
+  const embedRectsInRange = (view: any, range: Range): TextRect[] =>
+    Array.from((view.dom as HTMLElement).querySelectorAll<HTMLElement>(EMBED_SELECTOR))
+      .filter((el) => range.intersectsNode(el) && !el.contains(range.commonAncestorContainer))
+      .map(boxOf)
+      .filter((rect): rect is TextRect => rect !== null);
+
+  const isRectInside = (inner: TextRect, outer: TextRect): boolean => {
+    const centerX = inner.left + inner.width / 2;
+    const centerY = inner.top + inner.height / 2;
+    return (
+      centerX >= outer.left &&
+      centerX <= outer.left + outer.width &&
+      centerY >= outer.top &&
+      centerY <= outer.top + outer.height
+    );
+  };
 
   const rangeFromEditorSelection = (view: any): Range | null => {
     const selection = view.state.selection;
@@ -44,7 +78,7 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
     const selection = window.getSelection();
     const activeElement = document.activeElement;
     const isToolbarFocused =
-      activeElement instanceof Element && !!activeElement.closest('.text-selection-toolbar');
+      activeElement instanceof Element && !!activeElement.closest(".text-selection-toolbar");
     const shouldPreserveSelection = isToolbarFocused || isToolbarInteractionActive();
     if (shouldPreserveSelection) return rangeFromEditorSelection(view);
     if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
@@ -58,6 +92,15 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
     return null;
   };
 
+  // 矩形与滚动原点同在 BCR 布局空间，而高亮层在 .canvas 的 zoom 空间内，所以按 zoom 折成层内 CSS 长度
+  const toLayerRects = (view: any, source: TextRect[], origin: DOMRect): TextRect[] =>
+    source.map((rect) => ({
+      left: layoutToCanvasCss(view, rect.left - origin.left),
+      top: layoutToCanvasCss(view, rect.top - origin.top),
+      width: layoutToCanvasCss(view, rect.width),
+      height: layoutToCanvasCss(view, rect.height),
+    }));
+
   const update = () => {
     frame = 0;
     const view = getView(editor);
@@ -65,16 +108,16 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
     const range = view && scroll ? rangeOfSelection(view) : null;
     if (!view || !scroll || !range) {
       if (rects.value.length) rects.value = [];
+      view?.dom.classList.remove(EMBED_SPANNING_CLASS);
       return;
     }
-    // 矩形与滚动原点同在 BCR 布局空间，而高亮层在 .canvas 的 zoom 空间内，所以按 zoom 折成层内 CSS 长度
-    const origin = scroll.getBoundingClientRect();
-    rects.value = uniqueClientRects(range).map((rect) => ({
-      left: layoutToCanvasCss(view, rect.left - origin.left),
-      top: layoutToCanvasCss(view, rect.top - origin.top),
-      width: layoutToCanvasCss(view, rect.width),
-      height: layoutToCanvasCss(view, rect.height),
-    }));
+    const embeds = embedRectsInRange(view, range);
+    view.dom.classList.toggle(EMBED_SPANNING_CLASS, embeds.length > 0);
+    const textRects = uniqueClientRects(range).filter(
+      (rect) => !embeds.some((embed) => isRectInside(rect, embed)),
+    );
+    const merged = [...embeds, ...textRects].sort((a, b) => a.top - b.top || a.left - b.left);
+    rects.value = toLayerRects(view, merged, scroll.getBoundingClientRect());
   };
 
   // selectionchange / scroll / resize 常同帧连发，合并到一帧只做一次 getClientRects
@@ -84,16 +127,17 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
   };
 
   onMounted(() => {
-    document.addEventListener('selectionchange', scheduleUpdate);
+    document.addEventListener("selectionchange", scheduleUpdate);
     // 块内滚动不冒泡，所以直接挂滚动容器；画布平移时选区与滚动原点同步位移、相对位置不变，无需全局 scroll
-    scrollRef.value?.addEventListener('scroll', scheduleUpdate, { passive: true });
-    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    scrollRef.value?.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
   });
 
   onUnmounted(() => {
-    document.removeEventListener('selectionchange', scheduleUpdate);
-    scrollRef.value?.removeEventListener('scroll', scheduleUpdate);
-    window.removeEventListener('resize', scheduleUpdate);
+    document.removeEventListener("selectionchange", scheduleUpdate);
+    scrollRef.value?.removeEventListener("scroll", scheduleUpdate);
+    window.removeEventListener("resize", scheduleUpdate);
+    getView(editor)?.dom.classList.remove(EMBED_SPANNING_CLASS);
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
   });

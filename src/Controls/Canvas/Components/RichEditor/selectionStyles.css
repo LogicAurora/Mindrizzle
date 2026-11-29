@@ -11,6 +11,11 @@
   background: rgba(var(--v-theme-primary), 0.26);
 }
 
+/* 拖选跨过内嵌块时整块当一个大选区自绘，块内文字的原生高亮必须藏掉，否则会露出逐行文本选区 */
+.editor-mount.ProseMirror.is-embed-spanning [data-node-view-root] ::selection {
+  background: transparent;
+}
+
 /* 链接用主题色并保留下划线，避免与正文颜色混在一起看不出可点 */
 .editor-mount.ProseMirror a {
   color: rgb(var(--v-theme-primary));

@@ -18,7 +18,7 @@
       }"
       @mousedown.stop
     >
-      <ProseKit :editor="editor">
+      <ProseKit style="overflow: visible" :editor="editor">
         <div class="editor-scroll-shell">
           <div ref="scrollRef" class="editor-scroll" @scroll="onEditorScroll">
             <div
