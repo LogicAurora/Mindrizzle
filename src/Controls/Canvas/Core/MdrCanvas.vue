@@ -3118,8 +3118,9 @@ const onCanvasTouchPointerUp = (event: PointerEvent) => {
 
 const abortTouchGestures = () => {
   clearTouchLongPress();
+  // 系统长按识别成原生手势时会在选区刚建立后补发 pointercancel/失焦；按取消清理会让选区瞬间消失，这里按松手收尾保留
   if (touchGesture?.mode === "text-selection") {
-    endRichTextTouchSelection(touchGesture, touchGesture, false);
+    endRichTextTouchSelection(touchGesture, touchGesture, true);
   }
   if (touchGesture?.mode === "block-selection") finishSelection();
   touchGesture = null;

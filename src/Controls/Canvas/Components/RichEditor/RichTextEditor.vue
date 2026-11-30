@@ -308,7 +308,12 @@ const isTouchSelectionRangePreferred = ref(false);
 const isTouchSelectionHandlesVisible = ref(false);
 // 手指按下即关原生选区，避免浏览器自己起一套原生选区与自绘手柄打架；直接改目标元素内联样式，避免类选择器重算整棵编辑器子树
 const isTouchPointerOnEditor = ref(false);
-const TOUCH_SELECTING_STYLE = { userSelect: "none", webkitUserSelect: "none" } as const;
+const TOUCH_SELECTING_STYLE = {
+  userSelect: "none",
+  webkitUserSelect: "none",
+  // iOS 缺少 touch-callout 仍会在长按后弹出原生选择菜单，与自绘选区冲突
+  webkitTouchCallout: "none",
+} as const;
 type TouchSelectionHandlePoint = { left: number; top: number };
 const touchSelectionHandles = ref<{
   from: TouchSelectionHandlePoint;
