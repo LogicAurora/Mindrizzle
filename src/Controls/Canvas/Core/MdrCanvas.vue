@@ -2391,10 +2391,10 @@ const applyResizeLayout = (item: CanvasItem) => {
     (pan.x - rs.panStartX) / zoom.value,
     (pan.y - rs.panStartY) / zoom.value,
   );
-  // 高度由内容驱动的块不参与自动滚动补偿
+  // 高度由内容驱动的块不参与自动滚动补偿；高度要取内容刚回填的新值，否则改宽后会被会话起始高覆盖回去
   if (!heightChangableOf(item, blockEnvOf())) {
     final.y = rs.lastBase.y;
-    final.h = rs.lastBase.h;
+    final.h = layoutOf(item).h;
   }
   const snapped = snapResizeEdges(rs.handle, final, constraintsOf(item));
   const layout = layoutOf(item);

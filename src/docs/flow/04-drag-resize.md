@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-29 -->
+<!-- 最后验证: 2026-11-30 -->
 
 # 04 拖拽与缩放
 
@@ -111,7 +111,7 @@ flowchart TD
 > 联结传播每帧都做（含 autoPan 的 rAF 补偿帧），冻结会让联结块在自动平移期间脱离贴合、松手才补跳。
 >
 > 分维 BFS 的关键：`seenX` / `seenY` 独立标记，避免交叉轴被反复拉走。
-> 不可变轴（`widthChangableOf` / `heightChangableOf` 为 `false`）的块在该轴只平移贴合，尺寸重算会被冻结。
+> 不可变轴（`widthChangableOf` / `heightChangableOf` 为 `false`）的块在该轴只平移贴合，尺寸重算会被冻结；但内容驱动的块高在缩放手柄会话中必须沿用内容刚回填的当前 `layout.h`，否则改宽后内容重排出的新高度会被会话起始高覆盖回去。
 
 ## 图 4.5 useBlockDrag 行拖拽
 
