@@ -5,6 +5,7 @@ import type { Editor } from "@prosekit/core";
 import type { Ref } from "vue";
 import { NodeSelection } from "prosekit/pm/state";
 import {
+  findEditorByDom,
   getVisibleBlockRect,
   getView,
   layoutToViewportSize,
@@ -60,12 +61,7 @@ export function useBlockDrag(options: {
   const FRAME_FALLBACK_MS = 40;
 
   function editorOfPm(pm: HTMLElement): Editor | null {
-    let comp = (pm as any).__vueParentComponent;
-    while (comp) {
-      if (comp.setupState && comp.setupState.editor) return comp.setupState.editor as Editor;
-      comp = comp.parent;
-    }
-    return null;
+    return findEditorByDom(pm);
   }
 
   const clampTo = (min: number, max: number, value: number) => Math.min(Math.max(value, min), max);
@@ -197,7 +193,8 @@ export function useBlockDrag(options: {
   function onDragPointerDown(e: PointerEvent) {
     const v = view();
     const block = hoveredBlock.value;
-    const node = block?.node as any;
+    // hover 状态在指针停留期间不随文档编辑刷新，节点必须按当前文档重取，否则拖拽源是旧节点、删除范围会错位
+    const node = block ? v?.state.doc.nodeAt(block.pos) : null;
     if (!v || !block || !node) return;
     e.preventDefault();
     e.stopPropagation();

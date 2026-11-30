@@ -6,25 +6,25 @@ import {
   argbFromHex,
   hexFromArgb,
   themeFromSourceColor,
-} from '@material/material-color-utilities';
-import { computed, onMounted, ref } from 'vue';
-import { useTheme } from 'vuetify';
-import { mdiCheckCircle, mdiImageFilterHdr, mdiPaletteOutline } from '@mdi/js';
-import { isTauri } from '@tauri-apps/api/core';
-import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
-import { invokeCommand } from '../../utils/invoke';
-import { getSetting, setSetting } from '../../utils/settingsStore';
+} from "@material/material-color-utilities";
+import { computed, onMounted, ref } from "vue";
+import { useTheme } from "vuetify";
+import { mdiCheckCircle, mdiImageFilterHdr, mdiPaletteOutline } from "@mdi/js";
+import { isTauri } from "@tauri-apps/api/core";
+import MdrSettingsPageBase from "./MdrSettingsPageBase.vue";
+import { invokeCommand } from "../../utils/invoke";
+import { getSetting, setSetting } from "../../utils/settingsStore";
 import {
   APPEARANCE_SETTING_KEY,
   isAppearancePreference,
   type AppearancePreference,
-} from '../../utils/appearancePreference';
-import { defaultThemes } from '../../Vuetify';
+} from "../../utils/appearancePreference";
+import { defaultThemes } from "../../Vuetify";
 
-type MaterialScheme = ReturnType<typeof themeFromSourceColor>['schemes']['light'];
-type MaterialSchemeColors = ReturnType<MaterialScheme['toJSON']>;
-type MaterialThemeName = 'light' | 'dark';
-type ThemeColorMode = 'wallpaper' | 'color';
+type MaterialScheme = ReturnType<typeof themeFromSourceColor>["schemes"]["light"];
+type MaterialSchemeColors = ReturnType<MaterialScheme["toJSON"]>;
+type MaterialThemeName = "light" | "dark";
+type ThemeColorMode = "wallpaper" | "color";
 type GeneratedColorsInput = {
   scheme: MaterialSchemeColors;
   baseColors: typeof theme.themes.value.light.colors;
@@ -32,33 +32,33 @@ type GeneratedColorsInput = {
   isDark: boolean;
 };
 const MATERIAL_COLOR_ROLES = [
-  ['primary', 'primary'],
-  ['on-primary', 'onPrimary'],
-  ['secondary', 'secondary'],
-  ['on-secondary', 'onSecondary'],
-  ['tertiary', 'tertiary'],
-  ['on-tertiary', 'onTertiary'],
-  ['error', 'error'],
-  ['on-error', 'onError'],
-  ['background', 'background'],
-  ['on-background', 'onBackground'],
-  ['surface', 'surface'],
-  ['on-surface', 'onSurface'],
-  ['surface-variant', 'surfaceVariant'],
-  ['on-surface-variant', 'onSurfaceVariant'],
-  ['outline', 'outline'],
-  ['outline-variant', 'outlineVariant'],
-  ['inverse-surface', 'inverseSurface'],
-  ['inverse-on-surface', 'inverseOnSurface'],
-  ['inverse-primary', 'inversePrimary'],
+  ["primary", "primary"],
+  ["on-primary", "onPrimary"],
+  ["secondary", "secondary"],
+  ["on-secondary", "onSecondary"],
+  ["tertiary", "tertiary"],
+  ["on-tertiary", "onTertiary"],
+  ["error", "error"],
+  ["on-error", "onError"],
+  ["background", "background"],
+  ["on-background", "onBackground"],
+  ["surface", "surface"],
+  ["on-surface", "onSurface"],
+  ["surface-variant", "surfaceVariant"],
+  ["on-surface-variant", "onSurfaceVariant"],
+  ["outline", "outline"],
+  ["outline-variant", "outlineVariant"],
+  ["inverse-surface", "inverseSurface"],
+  ["inverse-on-surface", "inverseOnSurface"],
+  ["inverse-primary", "inversePrimary"],
 ] as const;
 // MCU 的 scheme 不包含 success/warning/info，只能从设计色派生；色相只允许在种子附近小幅摆动，否则黄橙会被拉进红区
 // error 是语义色里的判据，色相完全钉住，只让饱和度跟主题走
 const SEMANTIC_COLOR_SEEDS = [
-  ['error', 25, 0xffb3261e, false],
-  ['success', 144, 0xff2e7d32, true],
-  ['warning', 70, 0xffed6c02, true],
-  ['info', 230, 0xff0288d1, true],
+  ["error", 25, 0xffb3261e, false],
+  ["success", 144, 0xff2e7d32, true],
+  ["warning", 70, 0xffed6c02, true],
+  ["info", 230, 0xff0288d1, true],
 ] as const;
 type SemanticColorSeed = (typeof SEMANTIC_COLOR_SEEDS)[number];
 const SEMANTIC_HUE_LIMIT = 20;
@@ -70,32 +70,43 @@ const SEMANTIC_ON_TONE = { light: 100, dark: 20 } as const;
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const theme = useTheme();
 const themeOptions = [
-  { name: '浅色', themeName: 'light', style: 'theme-light' },
-  { name: '深色', themeName: 'dark', style: 'theme-dark' },
-  { name: '跟随系统', themeName: 'system', style: 'theme-system' },
+  { name: "浅色", themeName: "light", style: "theme-light" },
+  { name: "深色", themeName: "dark", style: "theme-dark" },
+  { name: "跟随系统", themeName: "system", style: "theme-system" },
 ] as const;
-const selectedTheme = computed(() => (theme.isSystem.value ? 'system' : theme.name.value));
+const selectedTheme = computed(() => (theme.isSystem.value ? "system" : theme.name.value));
 const selectedThemeLabel = computed(
-  () => themeOptions.find((option) => option.themeName === selectedTheme.value)?.name ?? '跟随系统',
+  () => themeOptions.find((option) => option.themeName === selectedTheme.value)?.name ?? "跟随系统",
 );
 const defaultPrimaryColor = String(defaultThemes.light.colors.primary);
-const selectedColorMode = ref<ThemeColorMode>('color');
+const selectedColorMode = ref<ThemeColorMode>("color");
 const primaryColor = ref(defaultPrimaryColor);
 const isDefaultTheme = ref(true);
-const wallpaperError = ref('');
+const wallpaperError = ref("");
 const isLoadingWallpaper = ref(false);
 const canvasColor = ref<string | null>(null);
-const settingsError = ref('');
+const settingsError = ref("");
 const currentCanvasColor = computed(
   () => canvasColor.value ?? String(theme.global.current.value.colors.background),
 );
 
-function changeTheme(event: Event, themeName: string) {
+async function changeTheme(event: Event, themeName: string) {
   const target = event.currentTarget;
-  if (themeName === 'light' || themeName === 'dark') applySelectedColor(themeName);
+  if (themeName === "light" || themeName === "dark") applySelectedColor(themeName);
   theme.setTransitionOrigin(target instanceof Element ? target : null);
-  void theme.change(themeName, true);
+  await applyThemeTransition(themeName);
   saveAppearanceSettings(themeName);
+}
+
+// View Transition 在部分浏览器/嵌入式环境里会被中止或直接抛错，update 不执行等于主题完全没切，所以校验后回退到无过渡切换
+async function applyThemeTransition(themeName: string) {
+  try {
+    await theme.change(themeName, true);
+  } catch {
+    /* 交给下方校验统一兜底 */
+  }
+  const applied = themeName === "system" ? theme.isSystem.value : theme.name.value === themeName;
+  if (!applied) await theme.change(themeName);
 }
 
 async function loadAppearanceSettings() {
@@ -115,7 +126,7 @@ async function loadAppearanceSettings() {
 function serializeThemeColors(colors: Record<string, unknown>) {
   return Object.fromEntries(
     Object.entries(colors).map(([key, value]) => {
-      if (typeof value === 'string' || typeof value === 'number') return [key, value];
+      if (typeof value === "string" || typeof value === "number") return [key, value];
       return [key, String(value)];
     }),
   ) as Record<string, string | number>;
@@ -123,7 +134,7 @@ function serializeThemeColors(colors: Record<string, unknown>) {
 
 function saveAppearanceSettings(themeName = selectedTheme.value) {
   const preference: AppearancePreference = {
-    theme: themeName as AppearancePreference['theme'],
+    theme: themeName as AppearancePreference["theme"],
     primaryColor: primaryColor.value,
     colorMode: selectedColorMode.value,
     isDefaultTheme: isDefaultTheme.value,
@@ -137,12 +148,12 @@ function saveAppearanceSettings(themeName = selectedTheme.value) {
 
 function selectColorMode(mode: ThemeColorMode | null) {
   if (!mode) return;
-  wallpaperError.value = '';
-  if (mode === 'wallpaper') {
+  wallpaperError.value = "";
+  if (mode === "wallpaper") {
     void applyWallpaperColor();
     return;
   }
-  selectedColorMode.value = 'color';
+  selectedColorMode.value = "color";
   if (isDefaultTheme.value) {
     restoreDefaultThemes();
     saveAppearanceSettings();
@@ -156,11 +167,11 @@ async function applyWallpaperColor() {
   if (!isTauri()) return;
   isLoadingWallpaper.value = true;
   try {
-    const color = await invokeCommand<string>('get_wallpaper_primary_color');
-    if (!HEX_COLOR_PATTERN.test(color)) throw new Error('系统壁纸没有返回有效颜色');
+    const color = await invokeCommand<string>("get_wallpaper_primary_color");
+    if (!HEX_COLOR_PATTERN.test(color)) throw new Error("系统壁纸没有返回有效颜色");
     primaryColor.value = color;
     isDefaultTheme.value = false;
-    selectedColorMode.value = 'wallpaper';
+    selectedColorMode.value = "wallpaper";
     applyPrimaryColor(color);
     saveAppearanceSettings();
   } catch (error) {
@@ -171,13 +182,13 @@ async function applyWallpaperColor() {
 }
 
 function updatePrimaryColor(color: unknown) {
-  if (typeof color !== 'string' || !HEX_COLOR_PATTERN.test(color)) {
-    if (color === null || color === '') resetPrimaryColor();
+  if (typeof color !== "string" || !HEX_COLOR_PATTERN.test(color)) {
+    if (color === null || color === "") resetPrimaryColor();
     return;
   }
   primaryColor.value = color;
   isDefaultTheme.value = false;
-  selectedColorMode.value = 'color';
+  selectedColorMode.value = "color";
   applyPrimaryColor(color);
   saveAppearanceSettings();
 }
@@ -190,8 +201,8 @@ function resetPrimaryColor() {
 }
 
 function applyPrimaryColor(color: string) {
-  applyMaterialTheme(color, 'light', false);
-  applyMaterialTheme(color, 'dark', true);
+  applyMaterialTheme(color, "light", false);
+  applyMaterialTheme(color, "dark", true);
 }
 
 function applySelectedColor(themeName: MaterialThemeName) {
@@ -199,7 +210,7 @@ function applySelectedColor(themeName: MaterialThemeName) {
     restoreDefaultThemes();
     return;
   }
-  applyMaterialTheme(primaryColor.value, themeName, themeName === 'dark');
+  applyMaterialTheme(primaryColor.value, themeName, themeName === "dark");
 }
 
 function restoreDefaultThemes() {
@@ -225,7 +236,7 @@ function applyMaterialTheme(sourceColor: string, themeName: MaterialThemeName, i
 }
 
 function createGeneratedColors({ scheme, baseColors, sourceColor, isDark }: GeneratedColorsInput) {
-  const mode = isDark ? 'dark' : 'light';
+  const mode = isDark ? "dark" : "light";
   const generatedColors = Object.fromEntries(
     MATERIAL_COLOR_ROLES.map(([themeRole, materialRole]) => [
       themeRole,

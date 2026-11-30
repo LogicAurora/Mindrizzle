@@ -151,7 +151,14 @@ export function useHoverState(
     if (hit) {
       cancelHoverClear();
       // 同一行内移动不重设：refs 换新对象会让 placement、hoverUi 与 block-handle 的 watch 每帧重跑并强制测量
-      if (activeHover.value?.pos === hit.row.pos) return;
+      if (activeHover.value?.pos === hit.row.pos) {
+        // 但文档编辑后同一位置会换成新节点对象，不跟着更新会让拖拽源指向旧节点、删除范围错位
+        if (hoveredBlock.value?.node !== hit.row.node) {
+          hoveredBlock.value = hit.row;
+          activeHover.value = hit.row;
+        }
+        return;
+      }
       hoveredBlock.value = hit.row;
       activeHover.value = hit.row;
       startKeepAlive();

@@ -2,6 +2,18 @@
 
 import type { Editor } from "@prosekit/core";
 
+// Vue 生产构建不写 __vueParentComponent（仅 dev 构建提供），所以拖拽的跨编辑器命中只能靠自行登记的 DOM→editor 映射
+const editorByDom = new WeakMap<HTMLElement, Editor>();
+
+export function registerEditorDom(dom: HTMLElement | null | undefined, editor: Editor): void {
+  if (dom) editorByDom.set(dom, editor);
+}
+
+export function findEditorByDom(el: Element | null | undefined): Editor | null {
+  const dom = el?.closest?.(".ProseMirror") as HTMLElement | null;
+  return dom ? (editorByDom.get(dom) ?? null) : null;
+}
+
 export function getView(editor?: Editor | null): any {
   try {
     return editor?.view ?? null;

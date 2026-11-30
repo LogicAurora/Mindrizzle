@@ -243,6 +243,7 @@ import {
   layoutToViewportSize,
   layoutToViewportX,
   layoutToViewportY,
+  registerEditorDom,
   viewportToLayout,
 } from "./extensions/blockHandleUtils.ts";
 import MdrCanvasComponentBase from "../../Core/MdrCanvasComponentBase.vue";
@@ -2169,6 +2170,7 @@ onMounted(() => {
     editor.mount(editorMount.value);
     editorMounted = true;
     editorDom = editor.view.dom;
+    registerEditorDom(editorDom, editor);
     editorDom.addEventListener("click", onEditorDomClick);
     syncReadOnly(readOnly.value);
     observer.observe(editorMount.value);
