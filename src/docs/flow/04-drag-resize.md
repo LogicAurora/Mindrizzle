@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-30 -->
+<!-- 最后验证: 2026-12-01 -->
 
 # 04 拖拽与缩放
 
@@ -53,6 +53,8 @@ flowchart LR
 > 拖拽栏与缩放手柄的起手事件统一用 `pointerdown`（鼠标同样派发）：触屏不保证为拖动补发兼容 `mousemove`，只认 `mousedown` 会让平板彻底无法移动/缩放块。缩放手柄仅 8px，`@media (pointer: coarse)` 下用 `::before` 外扩 8px 命中区，视觉尺寸不变。
 >
 > autoPan 的速度取自 `lastMouse`，所以它必须同时由 `mousemove` 与 `pointermove`（捕获）更新：起手改成 `pointerdown` 后 `preventDefault` 会掐掉触屏的兼容鼠标事件，只挂 `mousemove` 时触屏拖到边缘不会自动滚动。
+>
+> `lastMouse` 只接受 `isTrusted` 事件：缩放下 `useHoverState` 会转发带**布局坐标**的合成 `pointermove`（keepAlive 每 150ms 重发），`hideAllBlockHandles` 还会派发 `-9999`；这些坐标与容器的视觉矩形不同尺度，混进去会让贴边判定方向反转、速度直接拉满。拖拽起手时还要用按下点对齐 `lastMouse`，否则首帧按上一会话的旧位置滚动。
 
 ## 图 4.3 Resize 与联结传播
 

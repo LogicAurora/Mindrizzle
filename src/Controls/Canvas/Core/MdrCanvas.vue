@@ -683,6 +683,8 @@ const lastMouse = { x: 0, y: 0 };
 const mouseScreen = ref({ x: -9999, y: -9999 });
 
 const updateMousePos = (e: MouseEvent | PointerEvent) => {
+  // hover 转发与 hideAllBlockHandles 的伪 pointermove 分别带布局坐标与 -9999，混进 lastMouse 会让贴边判定反向且速度拉满
+  if (!e.isTrusted) return;
   const target = e.target as HTMLElement;
   const isCanvasTarget = target.closest?.(".canvas-container") === canvasContainerRef.value;
   const hasActivePointerSession =
@@ -1639,6 +1641,9 @@ const startCustomDrag = (item: CanvasItem, e: PointerEvent) => {
   // 落点解析由 rAF 驱动、按下未移动也会读坐标，所以以按下点初始化
   customDragLastX = e.clientX;
   customDragLastY = e.clientY;
+  // 起手未移动时 lastMouse 还是上一会话的旧值，贴边判定会按旧位置立刻滚动，所以一并对齐按下点
+  lastMouse.x = e.clientX;
+  lastMouse.y = e.clientY;
   customDrag.panStartX = pan.x;
   customDrag.panStartY = pan.y;
   customDrag.placementLocked = handlePlacementOf(item) === "bottom";
