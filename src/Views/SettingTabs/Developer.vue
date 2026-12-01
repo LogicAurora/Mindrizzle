@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { mdiBug, mdiFlaskOutline, mdiTelescope } from '@mdi/js';
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { mdiBug, mdiFlaskOutline, mdiTelescope } from "@mdi/js";
+import { ref } from "vue";
+import { useRouter } from "vue-router";
 
-import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
-import { isDeveloperMode, saveDeveloperMode } from '../../utils/developerMode';
+import MdrSettingsPageBase from "./MdrSettingsPageBase.vue";
+import { isDeveloperMode, saveDeveloperMode } from "../../utils/developerMode";
 
 const router = useRouter();
-const settingsError = ref('');
+const settingsError = ref("");
 
 function reportSettingsError(error: unknown) {
   settingsError.value = error instanceof Error ? error.message : String(error);
@@ -18,7 +18,7 @@ function updateDeveloperMode(value: unknown) {
 }
 
 function openDebugPage() {
-  void router.push('/debug');
+  void router.push("/debug");
 }
 </script>
 
@@ -29,7 +29,7 @@ function openDebugPage() {
         <div>
           <div class="settings-section-title">开发者模式</div>
           <div class="settings-section-caption">
-            开启后左侧菜单出现调试页，添加块的轮盘里出现测试台；关闭只隐藏入口，已有块照常渲染。
+            开启后将显示调试入口，允许访问调试页与测试块。请谨慎使用。
           </div>
         </div>
       </div>
@@ -49,17 +49,12 @@ function openDebugPage() {
       <div class="settings-section-head">
         <div>
           <div class="settings-section-title">快捷入口</div>
-          <div class="settings-section-caption">
-            调试页提供路由跳转、网页储存清理与便签列表的渲染压测。
-          </div>
+          <div class="settings-section-caption">调试页提供对于性能与功能的快捷测试选项。</div>
         </div>
       </div>
       <div class="developer-actions">
         <v-btn :prepend-icon="mdiTelescope" variant="tonal" @click="openDebugPage"
           >打开调试页面</v-btn
-        >
-        <v-chip :prepend-icon="mdiFlaskOutline" variant="tonal" size="small"
-          >测试台块：添加块轮盘最后一项</v-chip
         >
       </div>
     </section>

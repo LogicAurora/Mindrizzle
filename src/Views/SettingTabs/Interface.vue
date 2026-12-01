@@ -1,24 +1,43 @@
 <script setup lang="ts">
-import { mdiSwapVertical } from '@mdi/js';
-import { onMounted, ref } from 'vue';
+import { mdiSwapVertical } from "@mdi/js";
+import { onMounted, onUnmounted, ref } from "vue";
 
-import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
+import MdrSettingsPageBase from "./MdrSettingsPageBase.vue";
+import {
+  applyCanvasAutoPan,
+  CANVAS_AUTO_PAN_RANGE,
+  canvasAutoPan,
+  loadCanvasAutoPan,
+  saveCanvasAutoPan,
+} from "../../utils/canvasAutoPan";
 import {
   commandPaletteShortcut,
   commandPaletteShortcutFromEvent,
   DEFAULT_COMMAND_PALETTE_SHORTCUT,
   loadCommandPaletteShortcut,
   saveCommandPaletteShortcut,
-} from '../../utils/commandPaletteShortcut';
+} from "../../utils/commandPaletteShortcut";
 import {
   isTitleRollDirection,
   loadTitleRollDirection,
   saveTitleRollDirection,
   titleRollDirection,
-} from '../../utils/uiPreference';
+} from "../../utils/uiPreference";
 
-const settingsError = ref('');
+const settingsError = ref("");
 const isCapturingShortcut = ref(false);
+
+// 滑块每步都改内存值让画布即时响应，而 set_setting 会重写整份配置，所以停顿后再落盘
+const AUTO_PAN_SAVE_DELAY = 300;
+let autoPanSaveTimer = 0;
+
+function queueAutoPanSave() {
+  if (autoPanSaveTimer) clearTimeout(autoPanSaveTimer);
+  autoPanSaveTimer = window.setTimeout(() => {
+    autoPanSaveTimer = 0;
+    void saveCanvasAutoPan().catch(reportSettingsError);
+  }, AUTO_PAN_SAVE_DELAY);
+}
 
 function reportSettingsError(error: unknown) {
   settingsError.value = error instanceof Error ? error.message : String(error);
@@ -30,31 +49,53 @@ function selectTitleRollDirection(direction: unknown) {
   void saveTitleRollDirection(direction).catch(reportSettingsError);
 }
 
+function updateAutoPanEdge(value: unknown) {
+  if (typeof value !== "number") return;
+  applyCanvasAutoPan({ edge: value });
+  queueAutoPanSave();
+}
+
+function updateAutoPanSpeed(value: unknown) {
+  if (typeof value !== "number") return;
+  applyCanvasAutoPan({ speed: value });
+  queueAutoPanSave();
+}
+
 function captureCommandPaletteShortcut(event: KeyboardEvent) {
   if (!isCapturingShortcut.value) return;
   event.preventDefault();
   event.stopPropagation();
-  if (event.key === 'Escape') {
+  if (event.key === "Escape") {
     isCapturingShortcut.value = false;
     return;
   }
   const shortcut = commandPaletteShortcutFromEvent(event);
   if (!shortcut) {
-    settingsError.value = '请同时按下 Ctrl、Alt 或 Meta 与其他按键。';
+    settingsError.value = "请同时按下 Ctrl、Alt 或 Meta 与其他按键。";
     return;
   }
   void saveCommandPaletteShortcut(shortcut)
     .then(() => {
       isCapturingShortcut.value = false;
-      settingsError.value = '';
+      settingsError.value = "";
     })
     .catch(reportSettingsError);
 }
 
 onMounted(() => {
-  void Promise.all([loadTitleRollDirection(), loadCommandPaletteShortcut()]).catch(
-    reportSettingsError,
-  );
+  void Promise.all([
+    loadTitleRollDirection(),
+    loadCommandPaletteShortcut(),
+    loadCanvasAutoPan(),
+  ]).catch(reportSettingsError);
+});
+
+// 切走页面时丢掉防抖会丢掉最后一步调整，所以立刻补存
+onUnmounted(() => {
+  if (!autoPanSaveTimer) return;
+  clearTimeout(autoPanSaveTimer);
+  autoPanSaveTimer = 0;
+  void saveCanvasAutoPan().catch(reportSettingsError);
 });
 </script>
 <template>
@@ -92,7 +133,7 @@ onMounted(() => {
           @click="isCapturingShortcut = true"
           @keydown="captureCommandPaletteShortcut"
         >
-          {{ isCapturingShortcut ? '请按下快捷键…' : commandPaletteShortcut }}
+          {{ isCapturingShortcut ? "请按下快捷键…" : commandPaletteShortcut }}
         </v-btn>
         <v-btn
           v-if="commandPaletteShortcut !== DEFAULT_COMMAND_PALETTE_SHORTCUT"
@@ -108,5 +149,43 @@ onMounted(() => {
         {{ settingsError }}
       </div>
     </section>
+    <section class="settings-section">
+      <div class="settings-section-head">
+        <div>
+          <div class="settings-section-title">画布自动平移</div>
+          <div class="settings-section-caption">
+            拖拽块、缩放手柄或框选时，指针进入画布边缘即自动平移。灵敏度决定触发范围，速度决定每帧位移。
+          </div>
+        </div>
+      </div>
+      <div class="settings-sliders">
+        <v-slider
+          :model-value="canvasAutoPan.edge"
+          :min="CANVAS_AUTO_PAN_RANGE.edge.min"
+          :max="CANVAS_AUTO_PAN_RANGE.edge.max"
+          :step="CANVAS_AUTO_PAN_RANGE.edge.step"
+          label="灵敏度（边缘触发范围 / px）"
+          thumb-label="hover"
+          hide-details
+          @update:model-value="updateAutoPanEdge"
+        />
+        <v-slider
+          :model-value="canvasAutoPan.speed"
+          :min="CANVAS_AUTO_PAN_RANGE.speed.min"
+          :max="CANVAS_AUTO_PAN_RANGE.speed.max"
+          :step="CANVAS_AUTO_PAN_RANGE.speed.step"
+          label="速度（每帧位移 / px）"
+          thumb-label="hover"
+          hide-details
+          @update:model-value="updateAutoPanSpeed"
+        />
+      </div>
+    </section>
   </MdrSettingsPageBase>
 </template>
+
+<style scoped>
+.settings-sliders {
+  max-width: 460px;
+}
+</style>

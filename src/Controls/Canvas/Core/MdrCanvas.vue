@@ -283,6 +283,7 @@ import {
   type ViewportOrigin,
 } from "../../../utils/canvasCoords.ts";
 import { generateBlockUuid } from "../../../utils/blockUuid.ts";
+import { canvasAutoPan } from "../../../utils/canvasAutoPan.ts";
 import type {
   ClipboardBlock,
   ClipboardEntry,
@@ -672,11 +673,8 @@ const containerStyle = computed<CSSProperties>(() => ({
 }));
 // #endregion 点阵背景与容器样式
 
-// 块被拖到视口边缘时按距边缘距离驱动每帧自动平移
+// 块被拖到视口边缘时按距边缘距离驱动每帧自动平移（边缘宽度与速度取设置里的画布自动平移滑块）
 // #region 自动平移
-const AUTOPAN_EDGE = 32;
-// 每帧 8px 易被感知为突然滚动，所以降为 6px
-const AUTOPAN_MAX = 6;
 const autoPan = reactive({ active: false });
 const lastMouse = { x: 0, y: 0 };
 // 箭头需按方向角定位，所以用响应式鼠标屏幕坐标（lastMouse 仅供 autoPan）
@@ -733,16 +731,13 @@ const autoPanVelocity = (): { vx: number; vy: number } => {
   // 每帧调用会强制 reflow，所以用缓存的容器矩形
   const r = viewRect.value;
   if (!r) return { vx: 0, vy: 0 };
+  const { edge, speed } = canvasAutoPan.value;
   let vx = 0;
   let vy = 0;
-  if (lastMouse.x < r.left + AUTOPAN_EDGE)
-    vx = Math.min(r.left + AUTOPAN_EDGE - lastMouse.x, AUTOPAN_MAX);
-  else if (lastMouse.x > r.right - AUTOPAN_EDGE)
-    vx = -Math.min(lastMouse.x - (r.right - AUTOPAN_EDGE), AUTOPAN_MAX);
-  if (lastMouse.y < r.top + AUTOPAN_EDGE)
-    vy = Math.min(r.top + AUTOPAN_EDGE - lastMouse.y, AUTOPAN_MAX);
-  else if (lastMouse.y > r.bottom - AUTOPAN_EDGE)
-    vy = -Math.min(lastMouse.y - (r.bottom - AUTOPAN_EDGE), AUTOPAN_MAX);
+  if (lastMouse.x < r.left + edge) vx = Math.min(r.left + edge - lastMouse.x, speed);
+  else if (lastMouse.x > r.right - edge) vx = -Math.min(lastMouse.x - (r.right - edge), speed);
+  if (lastMouse.y < r.top + edge) vy = Math.min(r.top + edge - lastMouse.y, speed);
+  else if (lastMouse.y > r.bottom - edge) vy = -Math.min(lastMouse.y - (r.bottom - edge), speed);
   return { vx, vy };
 };
 

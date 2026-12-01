@@ -4,6 +4,7 @@ import { onUnmounted, ref } from "vue";
 import type { Editor } from "@prosekit/core";
 import type { Ref } from "vue";
 import { NodeSelection } from "prosekit/pm/state";
+import { canvasAutoPan } from "../../../../../utils/canvasAutoPan.ts";
 import {
   findEditorByDom,
   getVisibleBlockRect,
@@ -136,21 +137,18 @@ export function useBlockDrag(options: {
     return false;
   }
 
-  // 拖到画布边缘经 Mindrizzle:canvas-pan 事件驱动画布平移
-  const CANVAS_PAN_EDGE = 60;
-  const CANVAS_PAN_MAX = 8;
+  // 拖到画布边缘经 Mindrizzle:canvas-pan 事件驱动画布平移（与块拖拽共用设置里的灵敏度/速度）
   function panCanvas(x: number, y: number): boolean {
     const canvasEl = document.querySelector(".canvas-container") as HTMLElement | null;
     if (!canvasEl) return false;
     const r = canvasEl.getBoundingClientRect();
+    const { edge, speed } = canvasAutoPan.value;
     let dx = 0;
     let dy = 0;
-    if (x < r.left + CANVAS_PAN_EDGE) dx = Math.min(r.left + CANVAS_PAN_EDGE - x, CANVAS_PAN_MAX);
-    else if (x > r.right - CANVAS_PAN_EDGE)
-      dx = -Math.min(x - (r.right - CANVAS_PAN_EDGE), CANVAS_PAN_MAX);
-    if (y < r.top + CANVAS_PAN_EDGE) dy = Math.min(r.top + CANVAS_PAN_EDGE - y, CANVAS_PAN_MAX);
-    else if (y > r.bottom - CANVAS_PAN_EDGE)
-      dy = -Math.min(y - (r.bottom - CANVAS_PAN_EDGE), CANVAS_PAN_MAX);
+    if (x < r.left + edge) dx = Math.min(r.left + edge - x, speed);
+    else if (x > r.right - edge) dx = -Math.min(x - (r.right - edge), speed);
+    if (y < r.top + edge) dy = Math.min(r.top + edge - y, speed);
+    else if (y > r.bottom - edge) dy = -Math.min(y - (r.bottom - edge), speed);
     if (!dx && !dy) return false;
     window.dispatchEvent(new CustomEvent("Mindrizzle:canvas-pan", { detail: { dx, dy } }));
     return true;
