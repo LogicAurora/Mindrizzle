@@ -1,9 +1,9 @@
-import { defineConfig } from "vite";
-import vue from "@vitejs/plugin-vue";
-import vuetify from "vite-plugin-vuetify";
-import fs from "node:fs";
-import { execSync } from "node:child_process";
-import ViteFonts from "unplugin-fonts/vite";
+import { defineConfig } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import vuetify from 'vite-plugin-vuetify';
+import fs from 'node:fs';
+import { execSync } from 'node:child_process';
+import ViteFonts from 'unplugin-fonts/vite';
 
 const { TAURI_DEV_HOST: host, HOME: homeDir } = process.env;
 
@@ -17,9 +17,9 @@ function getGitHash(): string {
     return process.env.VITE_GIT_HASH;
   }
   try {
-    return execSync("git rev-parse --short HEAD").toString().trim();
+    return execSync('git rev-parse --short HEAD').toString().trim();
   } catch {
-    return "unknown";
+    return 'unknown';
   }
 }
 
@@ -30,34 +30,34 @@ export default defineConfig(async () => ({
       script: {
         fs: {
           fileExists: (filePath) => fs.existsSync(filePath),
-          readFile: (filePath) => fs.readFileSync(filePath, "utf-8"),
+          readFile: (filePath) => fs.readFileSync(filePath, 'utf-8'),
         },
       },
     }),
     vuetify({
       styles: {
-        configFile: "src/styles/settings.scss",
+        configFile: 'src/styles/settings.scss',
       },
     }),
     ViteFonts({
       fontsource: {
         families: [
           {
-            name: "Roboto",
+            name: 'Roboto',
             weights: [100, 300, 400, 500, 700, 900],
-            styles: ["normal", "italic"],
+            styles: ['normal', 'italic'],
           },
           {
-            name: "Noto Sans SC",
+            name: 'Noto Sans SC',
             weights: [400, 500, 700],
-            styles: ["normal"],
+            styles: ['normal'],
           },
         ],
       },
     }),
   ],
   define: {
-    "import.meta.env.VITE_GIT_HASH": JSON.stringify(getGitHash()),
+    'import.meta.env.VITE_GIT_HASH': JSON.stringify(getGitHash()),
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
@@ -66,14 +66,14 @@ export default defineConfig(async () => ({
   clearScreen: false,
   resolve: {
     // bun 把依赖 realpath 到缓存目录，包内引用的同级依赖会解析失败，这里强制从项目 node_modules 取
-    dedupe: ["vxe-table", "@vxe-ui/core", "xe-utils", "dom-zindex", "prosemirror-model"],
+    dedupe: ['vxe-table', '@vxe-ui/core', 'xe-utils', 'dom-zindex', 'prosemirror-model'],
   },
   build: {
     // Tauri 各平台 WebView 均为现代内核，无需为旧浏览器降级转译
-    target: "esnext",
+    target: 'esnext',
   },
   optimizeDeps: {
-    entries: ["index.html"],
+    entries: ['index.html'],
   },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
@@ -81,18 +81,18 @@ export default defineConfig(async () => ({
     strictPort: true,
     host: host || false,
     fs: {
-      allow: [".", ...(bunCacheDir ? [bunCacheDir] : [])],
+      allow: ['.', ...(bunCacheDir ? [bunCacheDir] : [])],
     },
     hmr: host
       ? {
-          protocol: "ws",
+          protocol: 'ws',
           host,
           port: 1421,
         }
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: ['**/src-tauri/**'],
     },
   },
 }));

@@ -20,8 +20,10 @@ flowchart TD
   I -->|否| K["跳过"]
   B --> L["reconcileVirtualBlocks()"]
   B --> M["canvasStyle / dotsStyle 重算"]
+  B --> N["edgeMarkerPath computed 重算<br/>视口外块方向段（与画布同帧）"]
 ```
 
+> 视口外块提示由 `edgeMarkerPath` computed 在渲染期重算，O(N) 遍历块 + 单条 path，与 `.canvas` 的 transform 同帧落盘（见 09-perf）。
 > `Mindrizzle:canvas-transform` 每帧重派，监听方全部经 `editorGlobalEvents.ts` 共享派发：
 > 归属块（按事件目标祖先反查）与 `isActive()` 为真的块才执行，纯平移时不在交互的块零开销。
 

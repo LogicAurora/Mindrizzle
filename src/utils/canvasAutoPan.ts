@@ -1,8 +1,8 @@
-import { ref } from "vue";
+import { ref } from 'vue';
 
-import { getSetting, setSetting } from "./settingsStore";
+import { getSetting, setSetting } from './settingsStore';
 
-export const CANVAS_AUTO_PAN_SETTING_KEY = "canvas-auto-pan";
+export const CANVAS_AUTO_PAN_SETTING_KEY = 'canvas-auto-pan';
 
 export interface CanvasAutoPanPreference {
   // 边缘触发宽度：指针进入画布边缘多少像素内开始平移，越大越早触发
@@ -27,9 +27,9 @@ function clampToRange(value: number, range: { min: number; max: number }) {
 
 // 设置可能来自旧版本或被手改，读回时统一钳制，避免极端值让画布无法停在边缘
 function normalizeCanvasAutoPan(value: unknown): CanvasAutoPanPreference | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== 'object') return null;
   const { edge, speed } = value as Partial<CanvasAutoPanPreference>;
-  if (typeof edge !== "number" || typeof speed !== "number") return null;
+  if (typeof edge !== 'number' || typeof speed !== 'number') return null;
   if (!Number.isFinite(edge) || !Number.isFinite(speed)) return null;
   return {
     edge: clampToRange(edge, CANVAS_AUTO_PAN_RANGE.edge),

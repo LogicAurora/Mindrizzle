@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-29 -->
+<!-- 最后验证: 2026-12-01 -->
 
 # 09 性能：节流与缓存
 
@@ -85,6 +85,7 @@ flowchart LR
 ## 维护提示
 
 - 新增逐帧路径 → 检查是否走 rAF + 是否读 DOM
+- 视口外块提示（ViewportEdgeMarkers）只读 `viewRect` 缓存尺寸与 `layout`，方向段合并后写单条 `path`，不要改成逐块 DOM 节点；也不要挪进独立的 rAF/watch，否则会落后画布一帧
 - 新增缓存 → 更新图 9.2，并说明失效条件（如 `cachedScrollRect` 仅在手势内有效，起止必清）
 - 新增全局事件监听 → 用 `bindEditorGlobalEvent`，不要 `window.addEventListener`；`isActive` 只写「本块浮层/工具栏正显示」这类真需要无归属派发的条件，别拿粘滞的 `hoveredBlock` 当判据
 - 每块的富文本扩展描述已在 `extension.ts` 里构建一次（`richTextExtension`），不要改回组件内 `defineExtension()`

@@ -122,7 +122,7 @@ import {
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { error as logError } from '@tauri-apps/plugin-log';
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import MdrCanvas from '../Controls/Canvas/Core/MdrCanvas.vue';
 import AddBlockPicker from '../Controls/Canvas/AddBlockPicker.vue';
 import ExportNoteDialog from '../Controls/ExportNoteDialog.vue';
@@ -143,6 +143,7 @@ import { touchNoteSetUpdatedAt } from '../utils/noteSetStore';
 import { setCurrentNote } from '../utils/noteContext';
 import { isDebugLoadingEnabled, noteLoadControllerKey } from '../utils/routeTransition';
 import type { ExportCanvasSnapshot, ExportFormat } from '../utils/noteExport/types';
+import { useHotkey } from 'vuetify';
 
 const noteLoadController = inject(noteLoadControllerKey);
 
@@ -316,6 +317,11 @@ const save = async () => {
   }
 };
 
+useHotkey('cmd+s', save, {
+  inputs: true,
+  preventDefault: true,
+});
+
 const hasUnsavedChanges = () =>
   lastSavedContent !== null && (MdrCRef.value?.save() ?? '') !== lastSavedContent;
 
@@ -373,6 +379,17 @@ const initializeEditor = async () => {
     noteLoadController?.finish();
   }
 };
+
+useHotkey(
+  'escape',
+  () => {
+    useRouter().push('/set');
+  },
+  {
+    inputs: true,
+    preventDefault: true,
+  },
+);
 
 onMounted(() => {
   loadClipboardEntries();

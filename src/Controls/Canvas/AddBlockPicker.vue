@@ -32,13 +32,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
-import { Z_LAYER } from "./Core/zIndex.ts";
-import { isCanvasGestureLocked } from "./Core/canvasGestureLock.ts";
-import ModeGrid from "./Core/ModeGrid.vue";
-import WheelSwitch from "./Core/WheelSwitch.vue";
-import { wrapWheelIndex, type WheelOption } from "./Core/wheelSwitch.ts";
+import { Z_LAYER } from './Core/zIndex.ts';
+import { isCanvasGestureLocked } from './Core/canvasGestureLock.ts';
+import ModeGrid from './Core/ModeGrid.vue';
+import WheelSwitch from './Core/WheelSwitch.vue';
+import { wrapWheelIndex, type WheelOption } from './Core/wheelSwitch.ts';
 
 const props = defineProps<{
   options: readonly WheelOption[];
@@ -46,7 +46,7 @@ const props = defineProps<{
   visible: boolean;
 }>();
 
-const emit = defineEmits<{ (e: "update:modelValue", index: number): void }>();
+const emit = defineEmits<{ (e: 'update:modelValue', index: number): void }>();
 
 // 停手后弹窗自动收起，避免一直挡住右侧画布
 const HIDE_DELAY_MS = 900;
@@ -88,26 +88,26 @@ const scheduleHide = () => {
 };
 
 const onPointerEnter = (event: PointerEvent) => {
-  if (event.pointerType === "touch" || isCanvasGestureLocked()) return;
+  if (event.pointerType === 'touch' || isCanvasGestureLocked()) return;
   isAnchorHovered.value = true;
 };
 
 const onPointerLeave = (event: PointerEvent) => {
-  if (event.pointerType !== "touch") isAnchorHovered.value = false;
+  if (event.pointerType !== 'touch') isAnchorHovered.value = false;
 };
 
 const onTouchPointerDown = (event: PointerEvent) => {
-  if (event.pointerType !== "touch") return;
+  if (event.pointerType !== 'touch') return;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest(".mode-wheel")) {
+  if (target?.closest('.mode-wheel')) {
     scheduleHide();
     return;
   }
   if (isWheelActive.value) return;
   // 网格展开后锚点被网格内边距覆盖，点空白处也要能收起
-  const isAnchorTap = !!target?.closest(".add-block-anchor");
+  const isAnchorTap = !!target?.closest('.add-block-anchor');
   const isGridBlankTap =
-    isTouchGridOpen.value && !!target?.closest(".mode-grid") && !target?.closest(".mode-grid-item");
+    isTouchGridOpen.value && !!target?.closest('.mode-grid') && !target?.closest('.mode-grid-item');
   if (!isAnchorTap && !isGridBlankTap) return;
   touchPointerId = event.pointerId;
   touchStartX = event.clientX;
@@ -120,19 +120,19 @@ const onTouchPointerDown = (event: PointerEvent) => {
 
 // 指针捕获在画布缩放时不可靠，滑动跟踪改挂 window 捕获阶段，手指移出 36px 锚点也能继续累计
 const attachTouchTracking = () => {
-  window.addEventListener("pointermove", onTouchPointerMove, true);
-  window.addEventListener("pointerup", onTouchPointerEnd, true);
-  window.addEventListener("pointercancel", onTouchPointerEnd, true);
+  window.addEventListener('pointermove', onTouchPointerMove, true);
+  window.addEventListener('pointerup', onTouchPointerEnd, true);
+  window.addEventListener('pointercancel', onTouchPointerEnd, true);
 };
 
 const detachTouchTracking = () => {
-  window.removeEventListener("pointermove", onTouchPointerMove, true);
-  window.removeEventListener("pointerup", onTouchPointerEnd, true);
-  window.removeEventListener("pointercancel", onTouchPointerEnd, true);
+  window.removeEventListener('pointermove', onTouchPointerMove, true);
+  window.removeEventListener('pointerup', onTouchPointerEnd, true);
+  window.removeEventListener('pointercancel', onTouchPointerEnd, true);
 };
 
 const onTouchPointerMove = (event: PointerEvent) => {
-  if (event.pointerType !== "touch" || event.pointerId !== touchPointerId) return;
+  if (event.pointerType !== 'touch' || event.pointerId !== touchPointerId) return;
   if (Math.abs(event.clientX - touchStartX) > Math.abs(event.clientY - touchStartY)) return;
   event.preventDefault();
   touchOffsetY += touchLastY - event.clientY;
@@ -145,7 +145,7 @@ const onTouchPointerMove = (event: PointerEvent) => {
   isWheelActive.value = true;
   const direction = steps > 0 ? 1 : -1;
   emit(
-    "update:modelValue",
+    'update:modelValue',
     wrapWheelIndex(props.modelValue + direction * Math.abs(steps), props.options.length),
   );
 };
@@ -154,7 +154,7 @@ const onTouchPointerEnd = (event: PointerEvent) => {
   if (event.pointerId !== touchPointerId) return;
   // 没到一格就松手视为点按：展开/收起图标网格，给触屏一条不依赖滑动的手动切换路径
   const isTap =
-    event.type !== "pointercancel" &&
+    event.type !== 'pointercancel' &&
     !touchDidSwitch &&
     Math.abs(touchOffsetY) < TOUCH_STEP_SIZE / 2;
   touchPointerId = null;
@@ -167,11 +167,11 @@ const onTouchPointerEnd = (event: PointerEvent) => {
 // 块内滚动容器优先消费滚轮，避免把阅读内容误当成切换添加类型；已滚到边界时把滚轮交还轮盘
 const canConsumeWheel = (target: EventTarget | null, deltaY: number): boolean => {
   let el = target instanceof HTMLElement ? target : null;
-  while (el && !el.classList.contains("canvas-container")) {
-    if (el.classList.contains("custom-scrollbar")) return true;
+  while (el && !el.classList.contains('canvas-container')) {
+    if (el.classList.contains('custom-scrollbar')) return true;
     const style = getComputedStyle(el);
     const canScrollY =
-      (style.overflowY === "auto" || style.overflowY === "scroll") &&
+      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
       el.scrollHeight > el.clientHeight + 1;
     if (canScrollY) {
       const atEnd = el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
@@ -179,7 +179,7 @@ const canConsumeWheel = (target: EventTarget | null, deltaY: number): boolean =>
       if (deltaY > 0 ? !atEnd : !atStart) return true;
     }
     const canScrollX =
-      (style.overflowX === "auto" || style.overflowX === "scroll") &&
+      (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
       el.scrollWidth > el.clientWidth + 1;
     if (canScrollX) return true;
     el = el.parentElement;
@@ -190,7 +190,7 @@ const canConsumeWheel = (target: EventTarget | null, deltaY: number): boolean =>
 // 展开后的连续滚动交给 WheelSwitch；首次滚动由这里负责展开并切一格
 const onWheel = (event: WheelEvent) => {
   if (!props.visible) return;
-  if (!(event.target as HTMLElement | null)?.closest(".canvas-container")) return;
+  if (!(event.target as HTMLElement | null)?.closest('.canvas-container')) return;
   if (canConsumeWheel(event.target, event.deltaY)) return;
   if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
   event.preventDefault();
@@ -200,12 +200,12 @@ const onWheel = (event: WheelEvent) => {
   if (isWheelActive.value) return;
   isWheelActive.value = true;
   const direction = event.deltaY > 0 ? 1 : -1;
-  emit("update:modelValue", wrapWheelIndex(props.modelValue + direction, props.options.length));
+  emit('update:modelValue', wrapWheelIndex(props.modelValue + direction, props.options.length));
 };
 
 const onPointerDown = (event: PointerEvent) => {
   const target = event.target instanceof Element ? event.target : null;
-  if (event.pointerType === "touch" && target?.closest(".add-block-picker")) return;
+  if (event.pointerType === 'touch' && target?.closest('.add-block-picker')) return;
   isWheelActive.value = false;
   isTouchGridOpen.value = false;
   touchPointerId = null;
@@ -221,18 +221,18 @@ const onWindowBlur = () => {
 };
 
 onMounted(() => {
-  window.addEventListener("pointerdown", onPointerDown, true);
-  window.addEventListener("blur", onWindowBlur);
-  window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+  window.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('blur', onWindowBlur);
+  window.addEventListener('wheel', onWheel, { passive: false, capture: true });
 });
 
 onUnmounted(() => {
   if (hideTimer) clearTimeout(hideTimer);
   hideTimer = 0;
   detachTouchTracking();
-  window.removeEventListener("pointerdown", onPointerDown, true);
-  window.removeEventListener("blur", onWindowBlur);
-  window.removeEventListener("wheel", onWheel, true);
+  window.removeEventListener('pointerdown', onPointerDown, true);
+  window.removeEventListener('blur', onWindowBlur);
+  window.removeEventListener('wheel', onWheel, true);
 });
 </script>
 

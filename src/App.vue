@@ -9,7 +9,7 @@ import {
   mdiCalendarBlankOutline,
   mdiCogOutline,
   mdiHomeOutline,
-} from "@mdi/js";
+} from '@mdi/js';
 import {
   computed,
   nextTick,
@@ -19,26 +19,26 @@ import {
   ref,
   shallowRef,
   watch,
-} from "vue";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isTauri } from "@tauri-apps/api/core";
+} from 'vue';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isTauri } from '@tauri-apps/api/core';
 
-import { attachConsole } from "@tauri-apps/plugin-log";
-import { useDisplay } from "vuetify";
-import { isNavigationFailure, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import { error as logError } from "@tauri-apps/plugin-log";
+import { attachConsole } from '@tauri-apps/plugin-log';
+import { useDisplay } from 'vuetify';
+import { isNavigationFailure, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
+import { error as logError } from '@tauri-apps/plugin-log';
 
-import QuickOpenPalette from "./Controls/QuickOpenPalette.vue";
-import OsFileOpenBridge from "./Controls/OsFileOpenBridge.vue";
-import UpdateDialog from "./Controls/UpdateDialog.vue";
+import QuickOpenPalette from './Controls/QuickOpenPalette.vue';
+import OsFileOpenBridge from './Controls/OsFileOpenBridge.vue';
+import UpdateDialog from './Controls/UpdateDialog.vue';
 import {
   checkForUpdatesOnStartup,
   disposeUpdateListener,
   isUpdateProgressVisible,
   updatePercent,
-} from "./lib/updateStore";
-import { getErrorMessage } from "./utils/getErrorMessage";
-import { toolbarSelectionKey } from "./utils/toolbarSelection";
+} from './lib/updateStore';
+import { getErrorMessage } from './utils/getErrorMessage';
+import { toolbarSelectionKey } from './utils/toolbarSelection';
 
 if (isTauri()) {
   attachConsole();
@@ -70,22 +70,22 @@ import {
   noteLoadControllerKey,
   routeTransition,
   startEditorTransitionKey,
-} from "./utils/routeTransition";
-import { loadCanvasAutoPan } from "./utils/canvasAutoPan";
-import { loadTitleRollDirection, titleRollDirection } from "./utils/uiPreference";
-import { activeEasterEggEffect, attachSecretKeyboard, playEasterEgg } from "./utils/easterEggs";
-import { isDeveloperMode } from "./utils/developerMode";
-import { Z_LAYER } from "./Controls/Canvas/Core/zIndex";
+} from './utils/routeTransition';
+import { loadCanvasAutoPan } from './utils/canvasAutoPan';
+import { loadTitleRollDirection, titleRollDirection } from './utils/uiPreference';
+import { activeEasterEggEffect, attachSecretKeyboard, playEasterEgg } from './utils/easterEggs';
+import { isDeveloperMode } from './utils/developerMode';
+import { Z_LAYER } from './Controls/Canvas/Core/zIndex';
 const transitionClassMap = {
-  VSlideXTransition: "slide-x-transition",
-  VSlideXReverseTransition: "slide-x-reverse-transition",
-  VFadeTransition: "fade-transition",
+  VSlideXTransition: 'slide-x-transition',
+  VSlideXReverseTransition: 'slide-x-reverse-transition',
+  VFadeTransition: 'fade-transition',
 } as const;
 
 const resolveTransitionName = () => transitionClassMap[routeTransition.value];
 
 function hideLeavingRoute(element: Element) {
-  (element as HTMLElement).style.setProperty("display", "none", "important");
+  (element as HTMLElement).style.setProperty('display', 'none', 'important');
 }
 
 const CURTAIN_DURATION = 560;
@@ -93,24 +93,24 @@ const CURTAIN_STAGGER = 110;
 const LOADING_THRESHOLD = 300;
 const MIN_LOADING_DURATION = 520;
 const MAX_PROGRESS = 100;
-const curtainState = ref<"idle" | "covering" | "covered" | "revealing">("idle");
+const curtainState = ref<'idle' | 'covering' | 'covered' | 'revealing'>('idle');
 const progress = ref(0);
-const loadingName = ref("");
+const loadingName = ref('');
 const loadingStage = computed(() => {
-  if (progress.value <= 2) return "正在校验笔记文件";
-  if (progress.value <= 5) return "正在识别归档格式";
-  if (progress.value <= 8) return "正在准备本地缓存";
-  if (progress.value <= 12) return "正在准备解包内容";
-  if (progress.value <= 70) return "正在解包笔记内容";
-  if (progress.value <= 75) return "正在读取笔记正文";
-  if (progress.value <= 85) return "正在解析笔记正文";
-  if (progress.value <= 90) return "正在完成笔记读取";
-  return "正在载入画布";
+  if (progress.value <= 2) return '正在校验笔记文件';
+  if (progress.value <= 5) return '正在识别归档格式';
+  if (progress.value <= 8) return '正在准备本地缓存';
+  if (progress.value <= 12) return '正在准备解包内容';
+  if (progress.value <= 70) return '正在解包笔记内容';
+  if (progress.value <= 75) return '正在读取笔记正文';
+  if (progress.value <= 85) return '正在解析笔记正文';
+  if (progress.value <= 90) return '正在完成笔记读取';
+  return '正在载入画布';
 });
 const curtainStyle = {
-  "--curtain-duration": `${CURTAIN_DURATION}ms`,
-  "--curtain-stagger": `${CURTAIN_STAGGER}ms`,
-  "--loading-curtain-z-index": Z_LAYER.appLoadingCurtain,
+  '--curtain-duration': `${CURTAIN_DURATION}ms`,
+  '--curtain-stagger': `${CURTAIN_STAGGER}ms`,
+  '--loading-curtain-z-index': Z_LAYER.appLoadingCurtain,
 };
 
 let resolveFinish: (() => void) | null = null;
@@ -143,9 +143,9 @@ provide(noteLoadControllerKey, {
 });
 
 async function coverCurtain() {
-  curtainState.value = "covering";
+  curtainState.value = 'covering';
   await wait(CURTAIN_DURATION + CURTAIN_STAGGER);
-  curtainState.value = "covered";
+  curtainState.value = 'covered';
   await nextTick();
   curtainCoveredAt = performance.now();
 }
@@ -178,25 +178,25 @@ async function waitForMinimumCurtainDuration() {
 async function resetEditorTransition() {
   resolveFinish?.();
   resolveFinish = null;
-  if (curtainState.value !== "idle") {
+  if (curtainState.value !== 'idle') {
     await waitForMinimumCurtainDuration();
-    curtainState.value = "revealing";
+    curtainState.value = 'revealing';
     await wait(CURTAIN_DURATION + CURTAIN_STAGGER);
-    curtainState.value = "idle";
+    curtainState.value = 'idle';
   }
   curtainCoveredAt = null;
   progress.value = 0;
-  loadingName.value = "";
+  loadingName.value = '';
 }
 
 async function startEditorTransition(
   target: RouteLocationRaw,
   prepare: () => Promise<void>,
 ): Promise<boolean> {
-  if (isEditorNavigationPending || curtainState.value !== "idle") return false;
+  if (isEditorNavigationPending || curtainState.value !== 'idle') return false;
   isEditorNavigationPending = true;
   progress.value = 0;
-  loadingName.value = "";
+  loadingName.value = '';
   const finishPromise = createFinishPromise();
   try {
     return await runEditorTransition(target, prepare, finishPromise);
@@ -241,7 +241,7 @@ const RAIN_DURATION_RANGE = 900;
 
 // 雨滴位置/节奏每次随机，固定写死会在重复触发时显得一模一样
 const rainDrops = computed(() => {
-  if (activeEasterEggEffect.value !== "rain") return [];
+  if (activeEasterEggEffect.value !== 'rain') return [];
   return Array.from({ length: RAIN_DROP_COUNT }, (_, index) => ({
     id: index,
     style: {
@@ -252,21 +252,21 @@ const rainDrops = computed(() => {
   }));
 });
 
-const isRainbowTitle = computed(() => activeEasterEggEffect.value === "rainbow");
+const isRainbowTitle = computed(() => activeEasterEggEffect.value === 'rainbow');
 
 const menuRef = shallowRef(false);
 type ResizeDirection =
-  "East" | "North" | "NorthEast" | "NorthWest" | "South" | "SouthEast" | "SouthWest" | "West";
+  'East' | 'North' | 'NorthEast' | 'NorthWest' | 'South' | 'SouthEast' | 'SouthWest' | 'West';
 
 const resizeEdges: Array<{ direction: ResizeDirection; cursor: string }> = [
-  { direction: "NorthWest", cursor: "nwse-resize" },
-  { direction: "North", cursor: "ns-resize" },
-  { direction: "NorthEast", cursor: "nesw-resize" },
-  { direction: "West", cursor: "ew-resize" },
-  { direction: "East", cursor: "ew-resize" },
-  { direction: "SouthWest", cursor: "nesw-resize" },
-  { direction: "South", cursor: "ns-resize" },
-  { direction: "SouthEast", cursor: "nwse-resize" },
+  { direction: 'NorthWest', cursor: 'nwse-resize' },
+  { direction: 'North', cursor: 'ns-resize' },
+  { direction: 'NorthEast', cursor: 'nesw-resize' },
+  { direction: 'West', cursor: 'ew-resize' },
+  { direction: 'East', cursor: 'ew-resize' },
+  { direction: 'SouthWest', cursor: 'nesw-resize' },
+  { direction: 'South', cursor: 'ns-resize' },
+  { direction: 'SouthEast', cursor: 'nwse-resize' },
 ];
 
 const startResize = (direction: ResizeDirection) => {
@@ -275,7 +275,7 @@ const startResize = (direction: ResizeDirection) => {
   }
 };
 
-const APP_TITLE_FALLBACK = "Mindrizzle";
+const APP_TITLE_FALLBACK = 'Mindrizzle';
 const BOOT_TITLE_DURATION = 3_000;
 const DRAWER_SETTLE_DURATION = 260;
 // 工具栏主行 compact 密度下的实际高度（height 64 - 16）
@@ -301,8 +301,8 @@ onMounted(() => {
     if (isTauri()) logError(getErrorMessage(error));
   });
   detachSecretKeyboard = attachSecretKeyboard({
-    onKonami: () => playEasterEgg("rainbow"),
-    onDrizzle: () => playEasterEgg("rain"),
+    onKonami: () => playEasterEgg('rainbow'),
+    onDrizzle: () => playEasterEgg('rain'),
   });
   void checkForUpdatesOnStartup();
 });
@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
 });
 
 const titleRollName = computed(() =>
-  titleRollDirection.value === "top-down" ? "title-roll-down" : "title-roll-up",
+  titleRollDirection.value === 'top-down' ? 'title-roll-down' : 'title-roll-up',
 );
 
 // 页面把页头与 tab 行 teleport 进工具栏后工具栏会变高，页面高度得按同一个值算
@@ -332,10 +332,10 @@ const toolbarHeight = computed(
 const appTitle = computed(() => {
   if (isSelectionMode.value) return `已选 ${selectionCount.value} 份`;
   if (isBootTitleVisible.value) return APP_TITLE_FALLBACK;
-  if (currentRoute.name === "editor")
+  if (currentRoute.name === 'editor')
     return String(currentRoute.params.fileName ?? APP_TITLE_FALLBACK);
   const title = currentRoute.meta.title;
-  return typeof title === "string" ? title : APP_TITLE_FALLBACK;
+  return typeof title === 'string' ? title : APP_TITLE_FALLBACK;
 });
 
 const displayedTitle = ref(appTitle.value);
@@ -526,7 +526,7 @@ function navigateFromMenu(path: string) {
           </v-loading-indicator>
           <div class="loading-curtain__stage">{{ loadingStage }}</div>
           <div class="loading-curtain__filename">
-            {{ loadingName || "正在打开笔记" }}
+            {{ loadingName || '正在打开笔记' }}
           </div>
           <v-progress-linear
             :model-value="progress"

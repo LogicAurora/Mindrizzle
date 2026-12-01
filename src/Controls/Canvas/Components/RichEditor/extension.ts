@@ -5,15 +5,15 @@ import {
   defineBaseKeymap,
   defineCommands,
   defineHistory,
-} from "@prosekit/core";
-import { defineDoc } from "@prosekit/extensions/doc";
-import { defineList } from "prosekit/extensions/list";
-import { defineParagraph } from "@prosekit/extensions/paragraph";
-import { defineText } from "@prosekit/extensions/text";
-import { defineMath } from "prosekit/extensions/math";
-import { defineHeading } from "prosekit/extensions/heading";
-import { renderKaTeXMathBlock, renderKaTeXMathInline } from "./extensions/kateX.ts";
-import { definePlaceholder } from "@prosekit/extensions/placeholder";
+} from '@prosekit/core';
+import { defineDoc } from '@prosekit/extensions/doc';
+import { defineList } from 'prosekit/extensions/list';
+import { defineParagraph } from '@prosekit/extensions/paragraph';
+import { defineText } from '@prosekit/extensions/text';
+import { defineMath } from 'prosekit/extensions/math';
+import { defineHeading } from 'prosekit/extensions/heading';
+import { renderKaTeXMathBlock, renderKaTeXMathInline } from './extensions/kateX.ts';
+import { definePlaceholder } from '@prosekit/extensions/placeholder';
 import {
   bold,
   italic,
@@ -30,27 +30,27 @@ import {
   underlineKeymap,
   strikethroughKeymap,
   highlightKeymap,
-} from "./extensions/formatting.ts";
-import { fontSize } from "./extensions/font-size.ts";
+} from './extensions/formatting.ts';
+import { fontSize } from './extensions/font-size.ts';
 import {
   EMBED_DEFAULT_HEIGHT,
   EMBED_DEFAULT_WIDTH,
   vueComponentNode,
   vueComponentNodeView,
-} from "./extensions/vue-component.ts";
-import { atomBlockKeyboard } from "./extensions/atom-block-keyboard.ts";
-import { mentionNode, type MentionPayload } from "./extensions/mention.ts";
-import { generateBlockUuid } from "../../../../utils/blockUuid.ts";
-import { defineBlockquote } from "prosekit/extensions/blockquote";
-import { defineSubscript } from "prosekit/extensions/subscript";
-import { defineSuperscript } from "prosekit/extensions/superscript";
-import { defineGapCursor } from "prosekit/extensions/gap-cursor";
-import { defineHorizontalRule } from "prosekit/extensions/horizontal-rule";
-import { Fragment, Slice } from "prosekit/pm/model";
-import type { Node as ProseMirrorNode, Schema } from "prosekit/pm/model";
-import { TextSelection } from "prosekit/pm/state";
-import type { Transaction } from "prosekit/pm/state";
-import { dropPoint } from "prosekit/pm/transform";
+} from './extensions/vue-component.ts';
+import { atomBlockKeyboard } from './extensions/atom-block-keyboard.ts';
+import { mentionNode, type MentionPayload } from './extensions/mention.ts';
+import { generateBlockUuid } from '../../../../utils/blockUuid.ts';
+import { defineBlockquote } from 'prosekit/extensions/blockquote';
+import { defineSubscript } from 'prosekit/extensions/subscript';
+import { defineSuperscript } from 'prosekit/extensions/superscript';
+import { defineGapCursor } from 'prosekit/extensions/gap-cursor';
+import { defineHorizontalRule } from 'prosekit/extensions/horizontal-rule';
+import { Fragment, Slice } from 'prosekit/pm/model';
+import type { Node as ProseMirrorNode, Schema } from 'prosekit/pm/model';
+import { TextSelection } from 'prosekit/pm/state';
+import type { Transaction } from 'prosekit/pm/state';
+import { dropPoint } from 'prosekit/pm/transform';
 
 interface EmbedInsertion {
   schema: Schema;
@@ -156,7 +156,7 @@ const customCommands = defineCommands({
         kind: payload.kind,
         label: payload.label,
         target: payload.target,
-        color: payload.color ?? "",
+        color: payload.color ?? '',
       });
       dispatch(state.tr.replaceSelectionWith(node).scrollIntoView());
       return true;
@@ -192,7 +192,7 @@ export function defineExtension() {
     defineBaseKeymap(),
     defineHistory(),
     defineHeading(),
-    definePlaceholder({ placeholder: "写点什么吧 [按下/打开菜单，@ 提及标签与便签]" }),
+    definePlaceholder({ placeholder: '写点什么吧 [按下/打开菜单，@ 提及标签与便签]' }),
     defineList(),
     defineBlockquote(),
     defineSubscript(),
@@ -231,4 +231,4 @@ export type EditorExtension = ReturnType<typeof defineExtension>;
 export const richTextExtension: EditorExtension = defineExtension();
 // 父组件统一经 editor.commands 命令链调用（含自定义与各扩展命令）且要 IDE 补全，
 // 直接以 createEditor 实例的 commands 推导精确命令类型，而非手写宽泛索引签名
-export type EditorCommands = ReturnType<typeof createEditor<EditorExtension>>["commands"];
+export type EditorCommands = ReturnType<typeof createEditor<EditorExtension>>['commands'];

@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-29 -->
+<!-- 最后验证: 2026-12-01 -->
 
 # 00 系统全景
 
@@ -18,6 +18,7 @@ flowchart TB
     CC["utils/canvasCoords.ts"]
     AN["AnnotationLayer.vue"]
     AM["annotationModel.ts"]
+    VEM["ViewportEdgeMarkers.vue<br/>视口外块边缘提示"]
   end
 
   subgraph Block["块渲染层"]
@@ -71,6 +72,7 @@ flowchart TB
   MC -.->|"导出快照"| EXP
   MC --> AN
   AN --> AM
+  MC --> VEM
   BHU -.->|"读取 DOM 契约"| MC
 ```
 
@@ -85,6 +87,7 @@ flowchart LR
   MC --> BHU["blockHandleUtils.ts"]
   MC --> AN["AnnotationLayer.vue"]
   AN --> AM["annotationModel.ts"]
+  MC --> VEM["ViewportEdgeMarkers.vue"]
   MC --> AT["AnnotationToolbar.vue"]
   AT --> ST["SideToolbar.vue"]
   TT["TableToolbar.vue"] --> ST
@@ -124,7 +127,7 @@ flowchart LR
 
 ## 层职责
 
-- **画布层**：MdrCanvas 管布局/会话/缩放；zIndex 定层；canvasCoords 管换算。
+- **画布层**：MdrCanvas 管布局/会话/缩放；zIndex 定层；canvasCoords 管换算；ViewportEdgeMarkers 把视口外块的方向映射到容器描边（见 01-coordinates 图 1.4）。
 - **块渲染层**：MdrCanvas 按注册表决定挂 `PluginBlockHost` 或块组件自身；`PluginBlockHost` 统一包 `MdrCanvasComponentBase`（尺寸、拖拽栏、设置插槽、controller）并注入 `BlockContext`；具体块组件（RichText/Code/Image/测试台/插件探针）只关心自身 config、可变形与设置 UI；ImageBlock 的图片二进制经 componentDataStore 存入 `.mdrf` 的 `ComponentsData/<UUID>/`；ResizeBox 提供缩放手柄；RichTextEditor 承载 ProseMirror。
 - **浮层几何**：blockFloatGeometry 是拖拽栏/设置栏/遮罩几何与 z 的唯一来源，画布命中测试与 basRichTextEditor / EditableCodeBlock 在自己的定义里使用 base，并自行处理 config、可变形、设置 UI 与自动高度；ResizeBox 提供缩放手柄。
 - **浮层几何**：blockFloatGeometry 是拖拽栏/设置栏/遮罩几何与 z 的唯一来源，画布命中测试与 base 渲染共用。

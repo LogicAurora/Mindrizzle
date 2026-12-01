@@ -71,6 +71,7 @@ const SELECTED_Z_BASE = Z_LAYER.selectedBlock;
 | `src/Controls/Canvas/Core/canvasComponentControllers.ts` | 块 ↔ 画布控制器契约（移动 / 改尺寸 / 平移 / 缩放 / 视图）                                                |
 | `src/Controls/Canvas/Core/blockFloatGeometry.ts`         | 拖拽栏、设置栏、遮罩几何与浮层 z 的唯一来源                                                              |
 | `src/Controls/Canvas/Core/zIndex.ts`                     | 叠加层 z-index 的唯一事实来源                                                                            |
+| `src/Controls/Canvas/Core/ViewportEdgeMarkers.vue`       | 视口外块在容器描边上的方向提示（`edgeMarkerGeometry.ts` 纯几何 + 单条 path，与画布同帧重算）             |
 | `src/Controls/Canvas/Sdk/`                               | 块 SDK：`BlockShell.vue`、`blockContext.ts`、`defineBlock.ts`、`blockRegistry.ts`、`PluginBlockHost.vue` |
 | `src/Controls/Canvas/Registry/`                          | 块定义自动收集（`canvasComponents.ts` 扫 `*.block.ts`）与尺寸约束                                        |
 | `src/Controls/Canvas/Components/`                        | 内置块：富文本、代码块、图片、附件、链接、表格、任务、测试台（每个都有同名 `.block.ts`）                 |

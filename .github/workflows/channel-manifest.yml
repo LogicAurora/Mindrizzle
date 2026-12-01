@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "已发布 Release 的 tag（例：v0.0.1-alpha.5）"
+        description: '已发布 Release 的 tag（例：v0.0.1-alpha.5）'
         required: true
         type: string
 

@@ -1,13 +1,13 @@
-import { defineBold, defineBoldKeymap } from "@prosekit/extensions/bold";
-import { defineItalic, defineItalicKeymap } from "@prosekit/extensions/italic";
-import { defineUnderline, defineUnderlineKeymap } from "@prosekit/extensions/underline";
-import { defineStrike, defineStrikeKeymap } from "@prosekit/extensions/strike";
-import { defineTextColor } from "@prosekit/extensions/text-color";
-import { defineBackgroundColor } from "@prosekit/extensions/background-color";
-import { defineHighlight, defineHighlightKeymap } from "@prosekit/extensions/highlight";
-import { defineFontFamily } from "@prosekit/extensions/font-family";
-import { defineLink } from "@prosekit/extensions/link";
-import { defineTextAlign } from "@prosekit/extensions/text-align";
+import { defineBold, defineBoldKeymap } from '@prosekit/extensions/bold';
+import { defineItalic, defineItalicKeymap } from '@prosekit/extensions/italic';
+import { defineUnderline, defineUnderlineKeymap } from '@prosekit/extensions/underline';
+import { defineStrike, defineStrikeKeymap } from '@prosekit/extensions/strike';
+import { defineTextColor } from '@prosekit/extensions/text-color';
+import { defineBackgroundColor } from '@prosekit/extensions/background-color';
+import { defineHighlight, defineHighlightKeymap } from '@prosekit/extensions/highlight';
+import { defineFontFamily } from '@prosekit/extensions/font-family';
+import { defineLink } from '@prosekit/extensions/link';
+import { defineTextAlign } from '@prosekit/extensions/text-align';
 
 export const bold = defineBold();
 export const italic = defineItalic();
@@ -18,7 +18,7 @@ export const backgroundColor = defineBackgroundColor();
 export const highlight = defineHighlight();
 export const fontFamily = defineFontFamily();
 export const link = defineLink();
-export const textAlign = defineTextAlign({ types: ["paragraph", "heading"] });
+export const textAlign = defineTextAlign({ types: ['paragraph', 'heading'] });
 
 export const boldKeymap = defineBoldKeymap();
 export const italicKeymap = defineItalicKeymap();

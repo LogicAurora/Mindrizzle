@@ -1,5 +1,5 @@
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import type { Editor } from "@prosekit/core";
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import type { Editor } from '@prosekit/core';
 import {
   getBlockEl,
   getBlockRect,
@@ -17,8 +17,8 @@ import {
   layoutToViewportY,
   getRealPointer,
   viewportToLayout,
-} from "./blockHandleUtils";
-import { bindEditorGlobalEvent } from "./editorGlobalEvents";
+} from './blockHandleUtils';
+import { bindEditorGlobalEvent } from './editorGlobalEvents';
 
 export interface HoveredBlock {
   node: unknown;
@@ -27,7 +27,7 @@ export interface HoveredBlock {
 
 export function useHoverState(
   editor: Editor | null,
-  dir: "ltr" | "rtl",
+  dir: 'ltr' | 'rtl',
   getStore: (el?: Element | null) => any,
   getOverlayStore?: (el?: Element | null) => any,
 ) {
@@ -66,13 +66,13 @@ export function useHoverState(
       clientX: viewportToLayout(view, clientX) + jitter,
       clientY: viewportToLayout(view, clientY) + jitter,
       pointerId: 1,
-      pointerType: "mouse",
+      pointerType: 'mouse',
       isPrimary: true,
     };
-    dom.dispatchEvent(new PointerEvent("pointermove", init));
+    dom.dispatchEvent(new PointerEvent('pointermove', init));
     const enterInit: PointerEventInit = { ...init, bubbles: false };
-    dom.dispatchEvent(new PointerEvent("pointerenter", enterInit));
-    document.dispatchEvent(new PointerEvent("pointerenter", enterInit));
+    dom.dispatchEvent(new PointerEvent('pointerenter', enterInit));
+    document.dispatchEvent(new PointerEvent('pointerenter', enterInit));
   }
 
   // stateChange 在缩放环境偶发滞后，所以用事件目标 + posAtDOM 自解析；
@@ -92,7 +92,7 @@ export function useHoverState(
   }
 
   const HOVER_UI_SELECTOR =
-    ".block-handle-popup, .block-handle-positioner, .floating-handle, .side-settings, .handle";
+    '.block-handle-popup, .block-handle-positioner, .floating-handle, .side-settings, .handle';
 
   const storeOf = () => getStore(findPositionerEl(getView(editor)));
   const overlayOf = () => getOverlayStore?.(findPositionerEl(getView(editor)));
@@ -106,7 +106,7 @@ export function useHoverState(
   const startKeepAlive = () => {
     if (canvasZoom.value === 1 || keepAliveTimer) return;
     keepAliveTimer = setInterval(() => {
-      if (document.body.classList.contains("canvas-panning")) return;
+      if (document.body.classList.contains('canvas-panning')) return;
       const { x, y } = getRealPointer();
       if (Number.isNaN(x)) return;
       jitterFlip = !jitterFlip;
@@ -195,7 +195,7 @@ export function useHoverState(
   const onPointerMove = (event: PointerEvent) => {
     syncCanvasZoom();
     // 平移中 popup 被全局隐藏，逐帧重算 hover 与 popup 位置都是白工
-    if (document.body.classList.contains("canvas-panning")) return;
+    if (document.body.classList.contains('canvas-panning')) return;
     onZoomPointerMove(event);
     onPointerResolve(event);
   };
@@ -203,7 +203,7 @@ export function useHoverState(
   const onCanvasTransform = () => {
     syncCanvasZoom();
     // 平移中 popup 已隐藏，落定时才需要按新位置重算 placement
-    if (document.body.classList.contains("canvas-panning")) return;
+    if (document.body.classList.contains('canvas-panning')) return;
     refreshPlacement();
   };
 
@@ -216,7 +216,7 @@ export function useHoverState(
     const entryDom = () => getView(editor)?.dom ?? null;
     unbindPointer = bindEditorGlobalEvent(
       window,
-      "pointermove",
+      'pointermove',
       {
         dom: entryDom,
         isActive: () => !!activeHover.value,
@@ -224,12 +224,12 @@ export function useHoverState(
       },
       { capture: true },
     );
-    unbindTransform = bindEditorGlobalEvent(window, "Mindrizzle:canvas-transform", {
+    unbindTransform = bindEditorGlobalEvent(window, 'Mindrizzle:canvas-transform', {
       dom: entryDom,
       isActive: () => !!activeHover.value,
       onEvent: onCanvasTransform,
     });
-    unbindResize = bindEditorGlobalEvent(window, "resize", {
+    unbindResize = bindEditorGlobalEvent(window, 'resize', {
       dom: entryDom,
       isActive: () => !!activeHover.value,
       onEvent: refreshPlacement,
@@ -237,8 +237,8 @@ export function useHoverState(
     const scrollEl = getScrollEl(getView(editor));
     if (scrollEl) {
       placementScrollEl = scrollEl;
-      placementScrollEl.addEventListener("scroll", refreshPlacement, { passive: true });
-      unbindScroll = () => placementScrollEl?.removeEventListener("scroll", refreshPlacement);
+      placementScrollEl.addEventListener('scroll', refreshPlacement, { passive: true });
+      unbindScroll = () => placementScrollEl?.removeEventListener('scroll', refreshPlacement);
     }
   });
 
@@ -254,7 +254,7 @@ export function useHoverState(
   function onBlockStateChange(event: Event) {
     const detail = (event as CustomEvent).detail as HoveredBlock | null;
     // 拖拽需跨编辑器全局抑制 popup/高亮
-    if (document.body.classList.contains("block-handle-dragging")) {
+    if (document.body.classList.contains('block-handle-dragging')) {
       activeHover.value = null;
       stopKeepAlive();
       return;
@@ -274,25 +274,25 @@ export function useHoverState(
   // 留出 4px 余量，避免空间判断被边界像素误差影响
   const POPUP_GAP = 4;
 
-  type PopupPlacement = "left" | "right" | "top" | "bottom";
+  type PopupPlacement = 'left' | 'right' | 'top' | 'bottom';
   type PlacementSpaces = Record<PopupPlacement, number>;
 
-  const horizontalPlacementOf = (view: any, fallback: "left" | "right"): "left" | "right" => {
+  const horizontalPlacementOf = (view: any, fallback: 'left' | 'right'): 'left' | 'right' => {
     const editorDom = view?.dom as HTMLElement | null;
-    const widget = editorDom?.closest(".drag-wrapper") as HTMLElement | null;
-    const container = editorDom?.closest(".canvas-container") as HTMLElement | null;
+    const widget = editorDom?.closest('.drag-wrapper') as HTMLElement | null;
+    const container = editorDom?.closest('.canvas-container') as HTMLElement | null;
     if (!widget || !container) return fallback;
     const widgetRect = widget.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
     const left = layoutToViewportX(view, widgetRect.left);
     const right = layoutToViewportX(view, widgetRect.right);
-    return (left + right) / 2 < (containerRect.left + containerRect.right) / 2 ? "right" : "left";
+    return (left + right) / 2 < (containerRect.left + containerRect.right) / 2 ? 'right' : 'left';
   };
 
-  const placementOrderOf = (view: any, fallback: "left" | "right"): PopupPlacement[] => {
+  const placementOrderOf = (view: any, fallback: 'left' | 'right'): PopupPlacement[] => {
     const preferred = horizontalPlacementOf(view, fallback);
-    const opposite = preferred === "left" ? "right" : "left";
-    return [preferred, opposite, "top", "bottom"];
+    const opposite = preferred === 'left' ? 'right' : 'left';
+    return [preferred, opposite, 'top', 'bottom'];
   };
 
   const prioritizeVisibleEdges = (
@@ -302,10 +302,10 @@ export function useHoverState(
   ): PopupPlacement[] => {
     if (!full) return order;
     const clipped: PopupPlacement[] = [];
-    if (full.top < clip.top) clipped.push("bottom");
-    if (full.bottom > clip.bottom) clipped.push("top");
-    if (full.left < clip.left) clipped.push("right");
-    if (full.right > clip.right) clipped.push("left");
+    if (full.top < clip.top) clipped.push('bottom');
+    if (full.bottom > clip.bottom) clipped.push('top');
+    if (full.left < clip.left) clipped.push('right');
+    if (full.right > clip.right) clipped.push('left');
     return [...new Set([...clipped, ...order])];
   };
 
@@ -334,9 +334,9 @@ export function useHoverState(
     );
   };
 
-  const handlePlacement = computed<"left" | "right" | "top" | "bottom">(() => {
+  const handlePlacement = computed<'left' | 'right' | 'top' | 'bottom'>(() => {
     void placementVersion.value;
-    const fallback: "left" | "right" = dir === "rtl" ? "right" : "left";
+    const fallback: 'left' | 'right' = dir === 'rtl' ? 'right' : 'left';
     if (!hoveredBlock.value) return fallback;
 
     const view = getView(editor);

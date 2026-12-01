@@ -1,30 +1,30 @@
 <script setup lang="ts">
-import { mdiSwapVertical } from "@mdi/js";
-import { onMounted, onUnmounted, ref } from "vue";
+import { mdiSwapVertical } from '@mdi/js';
+import { onMounted, onUnmounted, ref } from 'vue';
 
-import MdrSettingsPageBase from "./MdrSettingsPageBase.vue";
+import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
 import {
   applyCanvasAutoPan,
   CANVAS_AUTO_PAN_RANGE,
   canvasAutoPan,
   loadCanvasAutoPan,
   saveCanvasAutoPan,
-} from "../../utils/canvasAutoPan";
+} from '../../utils/canvasAutoPan';
 import {
   commandPaletteShortcut,
   commandPaletteShortcutFromEvent,
   DEFAULT_COMMAND_PALETTE_SHORTCUT,
   loadCommandPaletteShortcut,
   saveCommandPaletteShortcut,
-} from "../../utils/commandPaletteShortcut";
+} from '../../utils/commandPaletteShortcut';
 import {
   isTitleRollDirection,
   loadTitleRollDirection,
   saveTitleRollDirection,
   titleRollDirection,
-} from "../../utils/uiPreference";
+} from '../../utils/uiPreference';
 
-const settingsError = ref("");
+const settingsError = ref('');
 const isCapturingShortcut = ref(false);
 
 // 滑块每步都改内存值让画布即时响应，而 set_setting 会重写整份配置，所以停顿后再落盘
@@ -50,13 +50,13 @@ function selectTitleRollDirection(direction: unknown) {
 }
 
 function updateAutoPanEdge(value: unknown) {
-  if (typeof value !== "number") return;
+  if (typeof value !== 'number') return;
   applyCanvasAutoPan({ edge: value });
   queueAutoPanSave();
 }
 
 function updateAutoPanSpeed(value: unknown) {
-  if (typeof value !== "number") return;
+  if (typeof value !== 'number') return;
   applyCanvasAutoPan({ speed: value });
   queueAutoPanSave();
 }
@@ -65,19 +65,19 @@ function captureCommandPaletteShortcut(event: KeyboardEvent) {
   if (!isCapturingShortcut.value) return;
   event.preventDefault();
   event.stopPropagation();
-  if (event.key === "Escape") {
+  if (event.key === 'Escape') {
     isCapturingShortcut.value = false;
     return;
   }
   const shortcut = commandPaletteShortcutFromEvent(event);
   if (!shortcut) {
-    settingsError.value = "请同时按下 Ctrl、Alt 或 Meta 与其他按键。";
+    settingsError.value = '请同时按下 Ctrl、Alt 或 Meta 与其他按键。';
     return;
   }
   void saveCommandPaletteShortcut(shortcut)
     .then(() => {
       isCapturingShortcut.value = false;
-      settingsError.value = "";
+      settingsError.value = '';
     })
     .catch(reportSettingsError);
 }
@@ -133,7 +133,7 @@ onUnmounted(() => {
           @click="isCapturingShortcut = true"
           @keydown="captureCommandPaletteShortcut"
         >
-          {{ isCapturingShortcut ? "请按下快捷键…" : commandPaletteShortcut }}
+          {{ isCapturingShortcut ? '请按下快捷键…' : commandPaletteShortcut }}
         </v-btn>
         <v-btn
           v-if="commandPaletteShortcut !== DEFAULT_COMMAND_PALETTE_SHORTCUT"

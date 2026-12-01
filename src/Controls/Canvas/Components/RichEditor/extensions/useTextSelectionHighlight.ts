@@ -1,17 +1,17 @@
-import { onMounted, onUnmounted, ref } from "vue";
-import type { Ref } from "vue";
-import type { Editor } from "@prosekit/core";
-import { TextSelection } from "prosekit/pm/state";
+import { onMounted, onUnmounted, ref } from 'vue';
+import type { Ref } from 'vue';
+import type { Editor } from '@prosekit/core';
+import { TextSelection } from 'prosekit/pm/state';
 
-import { getView, layoutToCanvasCss } from "./blockHandleUtils";
-import { bindEditorGlobalEvent } from "./editorGlobalEvents";
-import { uniqueClientRects } from "./textSelectionRects";
-import type { TextRect } from "./textSelectionRects";
+import { getView, layoutToCanvasCss } from './blockHandleUtils';
+import { bindEditorGlobalEvent } from './editorGlobalEvents';
+import { uniqueClientRects } from './textSelectionRects';
+import type { TextRect } from './textSelectionRects';
 
 export type TextSelectionRect = TextRect;
 
-const EMBED_SELECTOR = "[data-node-view-root]";
-const EMBED_SPANNING_CLASS = "is-embed-spanning";
+const EMBED_SELECTOR = '[data-node-view-root]';
+const EMBED_SPANNING_CLASS = 'is-embed-spanning';
 
 interface TextSelectionHighlightOptions {
   editor: Editor;
@@ -88,7 +88,7 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
     // 焦点在工具栏时原生选区已折叠，才需要回退到编辑器内部选区；此分支会查全局取色弹层，放到后面省掉热路径
     const activeElement = document.activeElement;
     const isToolbarFocused =
-      activeElement instanceof Element && !!activeElement.closest(".text-selection-toolbar");
+      activeElement instanceof Element && !!activeElement.closest('.text-selection-toolbar');
     if (!isToolbarFocused && !isToolbarInteractionActive()) return null;
     return rangeFromEditorSelection(view);
   };
@@ -137,16 +137,16 @@ export function useTextSelectionHighlight(options: TextSelectionHighlightOptions
       isActive: () => rects.value.length > 0,
       onEvent: scheduleUpdate,
     };
-    unbindSelection = bindEditorGlobalEvent(document, "selectionchange", entry);
-    unbindResize = bindEditorGlobalEvent(window, "resize", entry, { passive: true });
+    unbindSelection = bindEditorGlobalEvent(document, 'selectionchange', entry);
+    unbindResize = bindEditorGlobalEvent(window, 'resize', entry, { passive: true });
     // 块内滚动不冒泡，所以直接挂滚动容器；画布平移时选区与滚动原点同步位移、相对位置不变，无需全局 scroll
-    scrollRef.value?.addEventListener("scroll", scheduleUpdate, { passive: true });
+    scrollRef.value?.addEventListener('scroll', scheduleUpdate, { passive: true });
   });
 
   onUnmounted(() => {
     unbindSelection();
     unbindResize();
-    scrollRef.value?.removeEventListener("scroll", scheduleUpdate);
+    scrollRef.value?.removeEventListener('scroll', scheduleUpdate);
     getView(editor)?.dom.classList.remove(EMBED_SPANNING_CLASS);
     if (frame) cancelAnimationFrame(frame);
     frame = 0;

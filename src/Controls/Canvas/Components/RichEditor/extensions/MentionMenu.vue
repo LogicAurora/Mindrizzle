@@ -1,22 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { mdiNoteTextOutline, mdiTagOutline } from "@mdi/js";
-import { isTauri } from "@tauri-apps/api/core";
-import { error as logError } from "@tauri-apps/plugin-log";
-import { useRoute } from "vue-router";
+import { computed, onMounted, ref } from 'vue';
+import { mdiNoteTextOutline, mdiTagOutline } from '@mdi/js';
+import { isTauri } from '@tauri-apps/api/core';
+import { error as logError } from '@tauri-apps/plugin-log';
+import { useRoute } from 'vue-router';
 import {
   AutocompleteEmpty,
   AutocompleteItem,
   AutocompletePopup,
   AutocompletePositioner,
   AutocompleteRoot,
-} from "prosekit/vue/autocomplete";
+} from 'prosekit/vue/autocomplete';
 
-import { getErrorMessage } from "../../../../../utils/getErrorMessage.ts";
-import { loadNoteSetEntries } from "../../../../../utils/noteSetStore.ts";
-import { loadTagLibrary, tagLibrary } from "../../../../../utils/tagStore.ts";
-import type { EditorCommands } from "../extension.ts";
-import type { MentionKind } from "./mention.ts";
+import { getErrorMessage } from '../../../../../utils/getErrorMessage.ts';
+import { loadNoteSetEntries } from '../../../../../utils/noteSetStore.ts';
+import { loadTagLibrary, tagLibrary } from '../../../../../utils/tagStore.ts';
+import type { EditorCommands } from '../extension.ts';
+import type { MentionKind } from './mention.ts';
 
 interface MentionItem {
   key: string;
@@ -40,23 +40,23 @@ const NOTE_PREVIEW_LIMIT = 8;
 
 const route = useRoute();
 const currentFileName = Array.isArray(route.params.fileName)
-  ? String(route.params.fileName[0] ?? "")
-  : String(route.params.fileName ?? "");
-const currentDir = typeof route.query.dir === "string" ? route.query.dir : undefined;
-const currentFilePath = typeof route.query.path === "string" ? route.query.path : undefined;
+  ? String(route.params.fileName[0] ?? '')
+  : String(route.params.fileName ?? '');
+const currentDir = typeof route.query.dir === 'string' ? route.query.dir : undefined;
+const currentFilePath = typeof route.query.path === 'string' ? route.query.path : undefined;
 
-const query = ref("");
+const query = ref('');
 const noteItems = ref<MentionItem[]>([]);
 let isNotesLoaded = false;
 
-const normalizeQueryText = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const normalizeQueryText = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 const tagItems = computed<MentionItem[]>(() =>
   tagLibrary.value.map((entry) => ({
     key: `tag:${entry.name}`,
-    kind: "tag",
+    kind: 'tag',
     label: entry.name,
-    description: "标签",
+    description: '标签',
     icon: mdiTagOutline,
     color: entry.color,
     target: entry.name,
@@ -86,19 +86,19 @@ const loadNotes = async () => {
     noteItems.value = entries
       .filter((entry) => entry.fileName !== currentFileName)
       .map((entry) => ({
-        key: `note:${entry.dir ?? ""}:${entry.fileName}`,
-        kind: "note" as const,
+        key: `note:${entry.dir ?? ''}:${entry.fileName}`,
+        kind: 'note' as const,
         label: entry.name || entry.fileName,
-        description: "便签",
+        description: '便签',
         icon: mdiNoteTextOutline,
-        color: "",
+        color: '',
         target: JSON.stringify({
           fileName: entry.fileName,
           ...(entry.dir ? { dir: entry.dir } : {}),
           ...(entry.filePath ? { filePath: entry.filePath } : {}),
         }),
         keywords: normalizeQueryText(
-          `${entry.name} ${entry.fileName} ${entry.tag.join(" ")} 便签 bianqian`,
+          `${entry.name} ${entry.fileName} ${entry.tag.join(' ')} 便签 bianqian`,
         ),
       }));
   } catch (error) {
@@ -107,7 +107,7 @@ const loadNotes = async () => {
 };
 
 const onQueryChange = (event: Event) => {
-  query.value = String((event as CustomEvent<string>).detail ?? "");
+  query.value = String((event as CustomEvent<string>).detail ?? '');
 };
 
 const onOpenChange = (event: Event) => {
@@ -163,7 +163,7 @@ onMounted(async () => {
             </span>
           </AutocompleteItem>
           <AutocompleteEmpty class="mention-menu-empty">
-            {{ currentFilePath ? "没有匹配的标签" : "没有匹配的标签或便签" }}
+            {{ currentFilePath ? '没有匹配的标签' : '没有匹配的标签或便签' }}
           </AutocompleteEmpty>
         </div>
         <div class="mention-menu-hints" aria-hidden="true">
@@ -186,7 +186,7 @@ onMounted(async () => {
   overflow: visible;
 }
 
-:deep(prosekit-autocomplete-positioner[data-state="closed"]) {
+:deep(prosekit-autocomplete-positioner[data-state='closed']) {
   display: none;
 }
 
@@ -207,7 +207,7 @@ onMounted(async () => {
 
 /* 自带 display:flex 会盖掉关闭态的原生隐藏 */
 .mention-menu[hidden],
-.mention-menu[data-state="closed"] {
+.mention-menu[data-state='closed'] {
   display: none;
 }
 

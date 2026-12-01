@@ -105,7 +105,7 @@ export function bindEditorGlobalEvent<T extends Event = Event>(
   entry: GlobalEventEntry<T>,
   options?: AddEventListenerOptions,
 ): () => void {
-  const key = `${scopeIdOf(target)}:${type}:${options?.capture ? "c" : "b"}`;
+  const key = `${scopeIdOf(target)}:${type}:${options?.capture ? 'c' : 'b'}`;
   const registry = registries.get(key) ?? createRegistry(target, type, options ?? {});
   registries.set(key, registry);
   const shared = entry as GlobalEventEntry;
