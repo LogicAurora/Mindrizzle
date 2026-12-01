@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiBug, mdiFlaskOutline, mdiTelescope } from "@mdi/js";
+import { mdiBug, mdiTelescope } from "@mdi/js";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 
