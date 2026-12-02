@@ -536,9 +536,15 @@ const edgeMarkerViewport = computed(() => {
     height: rect ? rect.bottom - rect.top : 0,
   };
 });
+// 每帧重算 O(N) 的 path 会挤占合成时间，所以平移中攒够位移才刷新，平移落定补齐
+const EDGE_MARKER_REFRESH_PX = 16;
+const edgeFrameTick = ref(0);
+const edgeMarkerAnchor = { x: 0, y: 0 };
+
 // 提示在渲染期按当前 pan/zoom 重算，与画布 transform 同帧落到 DOM，避免落后内容一帧造成拖动发滞
 const edgeMarkerPath = computed(() => {
   void layoutVersion.value;
+  void edgeFrameTick.value;
   return buildEdgeMarkerPath(
     state.items.map((item) => item.layout),
     createEdgeFrame(canvasTransform(), edgeMarkerViewport.value),
@@ -639,8 +645,9 @@ let canvasMetricsZoom: number | null = null;
 watch(
   () => [pan.x, pan.y, zoom.value],
   () => {
+    const isZoomChanged = canvasMetricsZoom !== zoom.value;
     // 纯平移不改换算系数，逐帧失效会让每个监听者都重跑 getComputedStyle + 两次 BCR 读取
-    if (canvasMetricsZoom !== zoom.value) {
+    if (isZoomChanged) {
       canvasMetricsZoom = zoom.value;
       invalidateCanvasScaleCache();
     }
@@ -652,6 +659,15 @@ watch(
     );
     // zoom 变化会让子组件用冻结的 prop 重写 transform，所以拖拽中须在渲染落定后补写命令式位置
     if (customDrag.active) syncDragDom();
+    const isEdgeStale =
+      Math.abs(pan.x - edgeMarkerAnchor.x) >= EDGE_MARKER_REFRESH_PX ||
+      Math.abs(pan.y - edgeMarkerAnchor.y) >= EDGE_MARKER_REFRESH_PX;
+    // panRafId 已清空说明本轮平移结束，提示要补齐最后一小段位移
+    if (isZoomChanged || isEdgeStale || panRafId === 0) {
+      edgeMarkerAnchor.x = pan.x;
+      edgeMarkerAnchor.y = pan.y;
+      edgeFrameTick.value++;
+    }
     // 可见集随平移/缩放变化：分批挂载/卸载，平移中只挂载不卸载
     scheduleVirtualReconcile();
   },
@@ -1307,6 +1323,19 @@ const richTextDropTargetStyle = computed<CSSProperties>(() => {
 let customDragGroup: Record<string, { x: number; y: number }> = {};
 // 逐帧遍历 state.items 会随块数卡顿，所以会话开始时缓存被拖块引用
 let customDragItems = new Map<string, CanvasItem>();
+
+interface SnapTarget {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+}
+
+// 吸附候选与落点目标同样每帧要扫，缓存成纯数值/引用避免重复查表
+let snapTargets: SnapTarget[] = [];
+let richTextDropTargets: CanvasItem[] = [];
 // 曲别针粘贴的块对（key 为两 id 排序后 join），拖动一个时另一块跟着动
 const linkedPairs = ref<Set<string>>(new Set());
 const pairKey = (a: string, b: string) => [a, b].sort().join('|');
@@ -1681,6 +1710,25 @@ const startCustomDrag = (item: CanvasItem, e: PointerEvent) => {
       customDragItems.set(id, target);
     }
   });
+  // 拖拽期间块位置只在 content 坐标里变，所以静止块与可落点目标一次快照即可
+  snapTargets = [];
+  richTextDropTargets = [];
+  state.items.forEach((other) => {
+    const otherLayout = layoutOf(other);
+    if (!customDragGroup[other.uuid]) {
+      snapTargets.push({
+        left: otherLayout.x,
+        top: otherLayout.y,
+        right: otherLayout.x + otherLayout.w,
+        bottom: otherLayout.y + otherLayout.h,
+        centerX: otherLayout.x + otherLayout.w / 2,
+        centerY: otherLayout.y + otherLayout.h / 2,
+      });
+    }
+    if (other.uuid !== item.uuid && componentMetaOf(other.component)?.acceptsDrop) {
+      richTextDropTargets.push(other);
+    }
+  });
   // 编辑器 hover 自解析在 zoom≠1 时会 stopPropagation，所以用捕获阶段监听
   window.addEventListener('pointermove', onCustomDragMove, true);
   window.addEventListener('pointerup', onCustomDragUp);
@@ -1715,7 +1763,8 @@ const onCustomDragMove = (e: MouseEvent) => {
 };
 
 const findRichTextDropTarget = (): string | null => {
-  const source = state.items.find((item) => item.uuid === customDrag.sourceUuid);
+  const sourceId = customDrag.sourceUuid;
+  const source = sourceId ? customDragItems.get(sourceId) : null;
   const viewport = viewRect.value;
   if (!source || !componentNodeOf(source) || !viewport) return null;
   const sourceLayout = layoutOf(source);
@@ -1731,9 +1780,7 @@ const findRichTextDropTarget = (): string | null => {
     sourceLayout.x + sourceLayout.w,
     sourceLayout.y + sourceLayout.h,
   );
-  for (const target of state.items) {
-    // 只有声明可接收落点的组件才参与命中（如富文本）
-    if (target.uuid === source.uuid || !componentMetaOf(target.component)?.acceptsDrop) continue;
+  for (const target of richTextDropTargets) {
     const targetLayout = layoutOf(target);
     const targetTopLeft = contentToScreen(
       canvasTransform(),
@@ -1949,8 +1996,8 @@ const applyCustomDrag = (frame: number) => {
     // 块屏幕位置需落在整数像素，所以取整
     layout.x = Math.round(origin.x + dx - panDx);
     layout.y = Math.round(origin.y + dy - panDy);
-    snapLayoutToOthers(target, layout);
   });
+  applyGroupSnap();
   richTextDropTargetId.value = findRichTextDropTarget();
   updateRichTextDrop(frame);
   flushDragLayout();
@@ -1959,53 +2006,91 @@ const applyCustomDrag = (frame: number) => {
 // 自定义拖拽绕过 VDR 的 snap，所以手动做边缘/中线对齐吸附
 const SNAP_TOLERANCE = 10;
 const PAPERCLIP_PROXIMITY = 32;
-const snapLayoutToOthers = (target: CanvasItem, layout: Rect) => {
-  const hasOverlap = state.items.some((other) => {
-    if (other.uuid === target.uuid || customDragGroup[other.uuid]) return false;
-    const o = layoutOf(other);
-    return (
-      layout.x < o.x + o.w &&
-      layout.x + layout.w > o.x &&
-      layout.y < o.y + o.h &&
-      layout.y + layout.h > o.y
-    );
-  });
-  if (hasOverlap) return;
 
-  const candidatesX: number[] = [];
-  const candidatesY: number[] = [];
-  state.items.forEach((other) => {
-    if (other.uuid === target.uuid || customDragGroup[other.uuid]) return;
-    const o = layoutOf(other);
-    candidatesX.push(
-      o.x - layout.x,
-      o.x + o.w - layout.x,
-      o.x - (layout.x + layout.w),
-      o.x + o.w - (layout.x + layout.w),
-      o.x + o.w / 2 - (layout.x + layout.w / 2),
-    );
-    candidatesY.push(
-      o.y - layout.y,
-      o.y + o.h - layout.y,
-      o.y - (layout.y + layout.h),
-      o.y + o.h - (layout.y + layout.h),
-      o.y + o.h / 2 - (layout.y + layout.h / 2),
-    );
+// 逐块吸附会让组内块各自贴边而破坏相对位置，所以按组包围盒求一次偏移整组平移
+const applyGroupSnap = () => {
+  if (!customDragItems.size) return;
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  customDragItems.forEach((item) => {
+    const box = layoutOf(item);
+    left = Math.min(left, box.x);
+    top = Math.min(top, box.y);
+    right = Math.max(right, box.x + box.w);
+    bottom = Math.max(bottom, box.y + box.h);
   });
-  const nearest = (arr: number[]) => {
-    let best = 0;
-    let bestAbs = Infinity;
-    arr.forEach((d) => {
-      const abs = Math.abs(d);
-      if (abs <= SNAP_TOLERANCE && abs < bestAbs) {
-        bestAbs = abs;
-        best = d;
-      }
-    });
-    return best;
-  };
-  layout.x += nearest(candidatesX);
-  layout.y += nearest(candidatesY);
+  const offset = snapOffsetForBox({
+    left,
+    top,
+    right,
+    bottom,
+    centerX: (left + right) / 2,
+    centerY: (top + bottom) / 2,
+  });
+  if (!offset.x && !offset.y) return;
+  customDragItems.forEach((item) => {
+    const box = layoutOf(item);
+    box.x += offset.x;
+    box.y += offset.y;
+  });
+};
+
+// 单轴候选：左贴左、左贴右、右贴左、右贴右、中心贴中心，取容差内最近的一条
+const snapAxisOffset = (box: SnapTarget, target: SnapTarget, axis: 'x' | 'y'): number => {
+  const isXAxis = axis === 'x';
+  const boxStart = isXAxis ? box.left : box.top;
+  const boxEnd = isXAxis ? box.right : box.bottom;
+  const boxCenter = isXAxis ? box.centerX : box.centerY;
+  const targetStart = isXAxis ? target.left : target.top;
+  const targetEnd = isXAxis ? target.right : target.bottom;
+  const targetCenter = isXAxis ? target.centerX : target.centerY;
+  const deltas = [
+    targetStart - boxStart,
+    targetStart - boxEnd,
+    targetEnd - boxStart,
+    targetEnd - boxEnd,
+    targetCenter - boxCenter,
+  ];
+  let nearest = 0;
+  let nearestAbs = Infinity;
+  for (const delta of deltas) {
+    const abs = Math.abs(delta);
+    if (abs <= SNAP_TOLERANCE && abs < nearestAbs) {
+      nearestAbs = abs;
+      nearest = delta;
+    }
+  }
+  return nearest;
+};
+
+const snapOffsetForBox = (box: SnapTarget): { x: number; y: number } => {
+  for (const target of snapTargets) {
+    const isOverlapping =
+      box.left < target.right &&
+      box.right > target.left &&
+      box.top < target.bottom &&
+      box.bottom > target.top;
+    if (isOverlapping) return { x: 0, y: 0 };
+  }
+  let offsetX = 0;
+  let offsetY = 0;
+  let nearestXAbs = Infinity;
+  let nearestYAbs = Infinity;
+  for (const target of snapTargets) {
+    const deltaX = snapAxisOffset(box, target, 'x');
+    const deltaY = snapAxisOffset(box, target, 'y');
+    if (deltaX && Math.abs(deltaX) < nearestXAbs) {
+      nearestXAbs = Math.abs(deltaX);
+      offsetX = deltaX;
+    }
+    if (deltaY && Math.abs(deltaY) < nearestYAbs) {
+      nearestYAbs = Math.abs(deltaY);
+      offsetY = deltaY;
+    }
+  }
+  return { x: Math.round(offsetX), y: Math.round(offsetY) };
 };
 
 const isAdjacent = (a: Rect, b: Rect): boolean => {
@@ -2280,6 +2365,8 @@ const onCustomDragUp = (e?: MouseEvent) => {
   // 残留块会被框选自动滚动误补偿，所以结束即清空拖拽组
   customDragGroup = {};
   customDragItems = new Map();
+  snapTargets = [];
+  richTextDropTargets = [];
   customDrag.draggingUuids = new Set();
   if (customDragRafId) {
     cancelAnimationFrame(customDragRafId);
@@ -4784,18 +4871,14 @@ defineExpose({
   animation: rich-text-drop-pulse 1s linear infinite;
 }
 
+/* box-shadow 动画每帧重绘整个高亮框，所以只呼吸透明度交给合成器 */
 @keyframes rich-text-drop-pulse {
-  0% {
+  0%,
+  100% {
     opacity: 0.45;
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-primary), 0.55);
   }
   50% {
     opacity: 1;
-    box-shadow: 0 0 0 4px rgba(var(--v-theme-primary), 0.18);
-  }
-  100% {
-    opacity: 0.45;
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-primary), 0.55);
   }
 }
 

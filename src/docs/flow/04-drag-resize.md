@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-01 -->
+<!-- 最后验证: 2026-12-02 -->
 
 # 04 拖拽与缩放
 
@@ -17,8 +17,8 @@ flowchart TD
   G --> H["onCustomDragMove（rAF 节流）"]
   H --> I["applyCustomDrag"]
   I --> J["按 dx/dy/pan 改 layout"]
-  J --> K["snapLayoutToOthers 吸附"]
-  K --> L["findRichTextDropTarget"]
+  J --> K["applyGroupSnap 组包围盒吸附"]
+  K --> L["findRichTextDropTarget（仅扫缓存目标）"]
   L --> M["updateRichTextDrop 落点线"]
   M --> N["flushDragLayout 命令式写 DOM"]
   N --> H
@@ -49,6 +49,8 @@ flowchart LR
 ```
 
 > 拖拽期间 layout 不触发渲染，块本体与跟随浮层靠命令式写 DOM。只有存在链接时 `dragNeedsRender = true` 退回逐帧重渲染。
+>
+> 吸附候选（`snapTargets`）与富文本落点目标（`richTextDropTargets`）在 `startCustomDrag` 时快照一次：逐帧重扫 `state.items` 会让开销随块数线性增长。吸附按**拖拽组包围盒**求一次偏移整组平移，逐块吸附会让组内块各自贴边、破坏相对位置。
 >
 > 拖拽栏与缩放手柄的起手事件统一用 `pointerdown`（鼠标同样派发）：触屏不保证为拖动补发兼容 `mousemove`，只认 `mousedown` 会让平板彻底无法移动/缩放块。缩放手柄仅 8px，`@media (pointer: coarse)` 下用 `::before` 外扩 8px 命中区，视觉尺寸不变。
 >
