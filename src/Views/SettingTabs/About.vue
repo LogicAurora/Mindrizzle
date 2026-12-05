@@ -30,7 +30,8 @@ const gitCommit = import.meta.env.VITE_GIT_HASH || '未知';
 const isCopyComplete = ref(false);
 const copyError = ref('');
 const appVersion = packageInfo.version;
-const copyrightYear = new Date().getFullYear();
+// 版权年份固定为发布年，不随运行年份漂移
+const COPYRIGHT_YEAR = 2026;
 
 const environment = computed(() => (isTauri() ? 'Tauri 桌面应用' : '浏览器预览'));
 const systemPlatform = navigator.platform || '未知';
@@ -280,11 +281,13 @@ function openDeveloperTab() {
           target="_blank"
           rel="noopener noreferrer"
         >
-          GNU GPL v3.0
+          GPL-3.0-only
         </a>
         <span>特别感谢每一位为Mindrizzle做出贡献的开发者！！！</span>
       </div>
-      <div class="footer-copy">版权所有 © {{ copyrightYear }} The LogicAurora Authors</div>
+      <div class="footer-copy">
+        Copyright © {{ COPYRIGHT_YEAR }} 胡刘嘉毅 and the LogicAurora Authors
+      </div>
     </footer>
 
     <v-snackbar v-model="snackbar" :timeout="3000" location="bottom"> 已开启开发者模式 </v-snackbar>

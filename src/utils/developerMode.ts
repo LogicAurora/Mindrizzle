@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { ref } from 'vue';
 
 import { getSetting, setSetting } from './settingsStore';

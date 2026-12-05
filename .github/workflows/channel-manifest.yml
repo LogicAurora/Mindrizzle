@@ -97,8 +97,15 @@ jobs:
             replaceFirst("src-tauri/tauri.conf.json", /^  "version": ".*",$/m, `  "version": "${version}",`);
             // 工作区成员版本写在 [[package]] 块里，Cargo.toml 改了它不会跟着变
             replaceFirst("Cargo.lock", /(name = "Mindrizzle"\nversion = ")[^"]*(")/, `$1${version}$2`);
+            // Arch 的 pkgver 不允许连字符，预发布号用点号分隔；新版本从 pkgrel=1 重新计数
+            const pkgver = version.replace(/-/g, ".");
+            replaceFirst("packaging/arch/PKGBUILD", /^pkgver=.*$/m, `pkgver=${pkgver}`);
+            replaceFirst("packaging/arch/PKGBUILD", /^pkgrel=.*$/m, "pkgrel=1");
+            replaceFirst("packaging/arch/.SRCINFO", /^\tpkgver = .*$/m, `\tpkgver = ${pkgver}`);
+            replaceFirst("packaging/arch/.SRCINFO", /^\tpkgrel = .*$/m, "\tpkgrel = 1");
+            replaceFirst("packaging/arch/.SRCINFO", /^\tsource = .*$/m, `\tsource = Mindrizzle-${pkgver}.tar.gz`);
           '
-          echo "已更新 channel/${CH}-latest.json 与版本号 $VERSION"
+          echo "已更新 channel/${CH}-latest.json 与版本号 $VERSION（含 Arch PKGBUILD/.SRCINFO）"
 
       - name: Commit and push
         if: steps.channel.outputs.name != ''
@@ -109,7 +116,8 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add channel package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json Cargo.lock
+          git add channel package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json Cargo.lock \
+            packaging/arch/PKGBUILD packaging/arch/.SRCINFO
           if git diff --cached --quiet; then
             echo "无变化，跳过提交"
             exit 0

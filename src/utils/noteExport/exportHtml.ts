@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { escapeHtml } from '../escapeHtml';
 import type { ExportCanvasSnapshot } from './types';
 

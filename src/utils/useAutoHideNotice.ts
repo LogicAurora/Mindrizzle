@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { onBeforeUnmount, ref } from 'vue';
 
 // 提示只是瞬时反馈，常驻会把块内容挡在后面

@@ -1,9 +1,9 @@
 # Maintainer: LogicAurora <noreply@github.com>
 pkgname=mindrizzle
 _pkgname=Mindrizzle
-pkgver=0.0.1.alpha.4
+pkgver=0.0.1.alpha.5
 pkgrel=1
-pkgdesc='把笔记放上无限画布的桌面应用'
+pkgdesc='把想法放上无限画布'
 arch=('x86_64' 'aarch64')
 url='https://github.com/LogicAurora/Mindrizzle'
 license=('GPL-3.0-only')

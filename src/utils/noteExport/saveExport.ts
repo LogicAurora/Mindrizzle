@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { save as saveNativeFile } from '@tauri-apps/plugin-dialog';
 

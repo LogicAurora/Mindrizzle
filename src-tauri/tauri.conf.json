@@ -38,10 +38,10 @@
     "targets": "all",
     "publisher": "LogicAurora",
     "homepage": "https://github.com/LogicAurora/Mindrizzle",
-    "copyright": "Copyright © 2026 The LogicAurora Authors",
+    "copyright": "Copyright © 2026 胡刘嘉毅 and the LogicAurora Authors",
     "category": "Productivity",
-    "shortDescription": "Catch your mind drizzle.",
-    "longDescription": "Mindrizzle 是一款桌面优先的画布式笔记应用，适合那些还没准备好写成章节、却值得先记下来的想法。与必须从标题一路写到结尾的长文档不同，Mindrizzle 把笔记拆成可以独立编辑和移动的内容块，让记录顺序不必等于最终结构。",
+    "shortDescription": "把想法放上无限画布",
+    "longDescription": "Mindrizzle 是一款画布式桌面笔记应用：文字、代码与零散的念头，都能铺展在同一张无限画布上，自由落位、彼此连接，在梳理中渐渐成形。",
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "icon": [
