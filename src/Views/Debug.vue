@@ -10,6 +10,7 @@ import { readUpdateChannel, saveUpdateChannel, type UpdateChannel } from '../lib
 import { clearClipboardEntries } from '../utils/blockClipboard';
 import { formatBytes } from '../utils/formatBytes';
 import { getErrorMessage } from '../utils/getErrorMessage';
+import { openFirstRunSetup, resetFirstRunSetup } from '../utils/firstRunSetup';
 import { clearHomeRecords } from '../utils/homeActivity';
 import {
   invalidateNoteSetEntries,
@@ -139,7 +140,12 @@ async function wipeWebData() {
 
 async function resetTours() {
   await Promise.all(TOUR_SETTING_KEYS.map((key) => removeSetting(key)));
+  await resetFirstRunSetup();
   storeHint.value = '已重置新手引导';
+}
+
+function previewFirstRunSetup() {
+  openFirstRunSetup();
 }
 
 function clearClipboard() {
@@ -265,6 +271,9 @@ async function measureNoteSetLoad(force: boolean) {
           <v-row class="align-center">
             <v-col cols="auto">
               <v-btn variant="text" @click="resetTours">重置新手引导</v-btn>
+            </v-col>
+            <v-col cols="auto">
+              <v-btn variant="text" @click="previewFirstRunSetup">预览初始设置弹窗</v-btn>
             </v-col>
             <v-col cols="auto">
               <v-btn variant="text" @click="clearClipboard">清空画布剪贴板</v-btn>

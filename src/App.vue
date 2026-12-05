@@ -31,6 +31,7 @@ import { error as logError } from '@tauri-apps/plugin-log';
 import QuickOpenPalette from './Controls/QuickOpenPalette.vue';
 import OsFileOpenBridge from './Controls/OsFileOpenBridge.vue';
 import UpdateDialog from './Controls/UpdateDialog.vue';
+import FirstRunSetupDialog from './Controls/FirstRunSetupDialog.vue';
 import {
   checkForUpdatesOnStartup,
   disposeUpdateListener,
@@ -75,6 +76,8 @@ import {
 } from './utils/routeTransition';
 import { loadCanvasAutoPan } from './utils/canvasAutoPan';
 import { loadTitleRollDirection, titleRollDirection } from './utils/uiPreference';
+import { isAdaptiveCursorEnabled, loadAdaptiveCursorPreference } from './utils/adaptiveCursor';
+import { checkFirstRunSetup } from './utils/firstRunSetup';
 import { activeEasterEggEffect, attachSecretKeyboard, playEasterEgg } from './utils/easterEggs';
 import { isDeveloperMode } from './utils/developerMode';
 import { Z_LAYER } from './Controls/Canvas/Core/zIndex';
@@ -298,8 +301,15 @@ onMounted(() => {
   bootTitleTimer = window.setTimeout(() => {
     isBootTitleVisible.value = false;
   }, BOOT_TITLE_DURATION);
-  void Promise.all([loadTitleRollDirection(), loadCanvasAutoPan()]).catch((error: unknown) => {
+  void Promise.all([
+    loadTitleRollDirection(),
+    loadCanvasAutoPan(),
+    loadAdaptiveCursorPreference(),
+  ]).catch((error: unknown) => {
     // 浏览器调试环境无 IPC，上报前守卫
+    if (isTauri()) logError(getErrorMessage(error));
+  });
+  void checkFirstRunSetup().catch((error: unknown) => {
     if (isTauri()) logError(getErrorMessage(error));
   });
   detachSecretKeyboard = attachSecretKeyboard({
@@ -368,7 +378,7 @@ function navigateFromMenu(path: string) {
 
 <template>
   <v-app class="container" :style="{ '--app-toolbar-height': toolbarHeight }">
-    <AdaptiveCursor />
+    <AdaptiveCursor :enabled="isAdaptiveCursorEnabled" />
     <OsFileOpenBridge />
     <div class="window-outline" />
     <div
@@ -500,6 +510,7 @@ function navigateFromMenu(path: string) {
     </v-main>
     <QuickOpenPalette />
     <UpdateDialog />
+    <FirstRunSetupDialog />
     <div
       class="loading-curtain"
       :class="`is-${curtainState}`"
