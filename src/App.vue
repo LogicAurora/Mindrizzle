@@ -39,6 +39,8 @@ import {
 } from './lib/updateStore';
 import { getErrorMessage } from './utils/getErrorMessage';
 import { toolbarSelectionKey } from './utils/toolbarSelection';
+import AdaptiveCursor from 'vuetify-adaptive-cursor';
+import 'vuetify-adaptive-cursor/style.css';
 
 if (isTauri()) {
   attachConsole();
@@ -366,6 +368,7 @@ function navigateFromMenu(path: string) {
 
 <template>
   <v-app class="container" :style="{ '--app-toolbar-height': toolbarHeight }">
+    <AdaptiveCursor />
     <OsFileOpenBridge />
     <div class="window-outline" />
     <div
