@@ -15,6 +15,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/LogicAurora/Mindrizzle.svg?style=flat)](https://github.com/LogicAurora/Mindrizzle/stargazers)
 [![Commit Activity](https://img.shields.io/github/commit-activity/y/LogicAurora/Mindrizzle.svg)](https://github.com/LogicAurora/Mindrizzle/commits/main/)
 [![Visitors](https://komarev.com/ghpvc/?username=LogicAurora&repo=Mindrizzle&label=visitors&color=blue)](https://github.com/LogicAurora/Mindrizzle)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FLogicAurora%2FMindrizzle.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2FLogicAurora%2FMindrizzle?ref=badge_shield)
 
 </div>
 
@@ -142,3 +143,7 @@ Mindrizzle 采用 [GNU General Public License v3.0](LICENSE)。
 </p>
 
 Copyright (c) 2026 The LogicAurora Authors.
+
+
+## License
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FLogicAurora%2FMindrizzle.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2FLogicAurora%2FMindrizzle?ref=badge_large)
