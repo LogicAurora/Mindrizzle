@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isTauri } from '@tauri-apps/api/core';
 import { onMounted, onUnmounted, ref } from 'vue';
-import { PhysicalPosition } from '@tauri-apps/api/dpi';
+import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi';
 import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -12,14 +12,25 @@ import { getSetting } from '../utils/settingsStore';
 
 type MenuAction = 'capture' | 'open-main' | 'settings' | 'exit';
 
-const ORB_SIZE = 44;
+const ORB_SIZE = 36;
+const ORB_MARGIN = 8;
+const POINTER_DRAG_THRESHOLD = 8;
+const DOCK_THRESHOLD = 24;
 const MENU_SIZE = { width: 280, height: 320 };
+type DockSide = 'left' | 'right' | 'top' | 'bottom';
+type DockTarget = { side: DockSide; position: PhysicalPosition };
+type DockBounds = {
+  position: PhysicalPosition;
+  size: PhysicalSize;
+  monitor: NonNullable<Awaited<ReturnType<typeof currentMonitor>>>;
+};
 const isBrowserPreview =
   !isTauri() && new URLSearchParams(window.location.search).get('preview') === '1';
 const menuOpen = ref(false);
 const busy = ref(false);
 const status = ref<'idle' | 'success' | 'error'>('idle');
 const statusText = ref('');
+const dockSide = ref<DockSide | null>(null);
 const stopListeners: Array<() => void> = [];
 let menuWindowPromise: Promise<WebviewWindow> | null = null;
 let pointerStart: { x: number; y: number } | null = null;
@@ -53,15 +64,84 @@ const onPointerDown = (event: PointerEvent) => {
 
 const onPointerMove = (event: PointerEvent) => {
   if (!pointerStart || dragging) return;
-  if (Math.hypot(event.screenX - pointerStart.x, event.screenY - pointerStart.y) <= 4) return;
+  if (
+    Math.hypot(event.screenX - pointerStart.x, event.screenY - pointerStart.y) <=
+    POINTER_DRAG_THRESHOLD
+  ) {
+    return;
+  }
   dragging = true;
   void getCurrentWindow().startDragging();
 };
 
+const findDockTarget = (
+  position: PhysicalPosition,
+  size: PhysicalSize,
+  monitor: NonNullable<Awaited<ReturnType<typeof currentMonitor>>>,
+): DockTarget | null => {
+  const area = monitor.workArea;
+  const right = area.position.x + area.size.width;
+  const bottom = area.position.y + area.size.height;
+  const edges: Array<{ side: DockSide; distance: number }> = [
+    { side: 'left', distance: Math.abs(position.x - area.position.x) },
+    { side: 'right', distance: Math.abs(right - position.x - size.width) },
+    { side: 'top', distance: Math.abs(position.y - area.position.y) },
+    { side: 'bottom', distance: Math.abs(bottom - position.y - size.height) },
+  ];
+  const nearest = edges.reduce((closest, edge) =>
+    edge.distance < closest.distance ? edge : closest,
+  );
+  if (nearest.distance > DOCK_THRESHOLD * monitor.scaleFactor) return null;
+  return {
+    side: nearest.side,
+    position: getDockPosition(nearest.side, { position, size, monitor }),
+  };
+};
+
+const getDockPosition = (side: DockSide, bounds: DockBounds) => {
+  const { position, size, monitor } = bounds;
+  const area = monitor.workArea;
+  const x =
+    side === 'left'
+      ? area.position.x
+      : side === 'right'
+        ? area.position.x + area.size.width - size.width
+        : position.x;
+  const y =
+    side === 'top'
+      ? area.position.y
+      : side === 'bottom'
+        ? area.position.y + area.size.height - size.height
+        : position.y;
+  return new PhysicalPosition(x, y);
+};
+
+const dockToNearestEdge = async () => {
+  const window = getCurrentWindow();
+  const monitor = await currentMonitor();
+  if (!monitor) throw new Error('无法识别悬浮球所在显示器');
+  const [position, size] = await Promise.all([window.outerPosition(), window.outerSize()]);
+  const target = findDockTarget(position, size, monitor);
+  if (!target) return;
+  await window.setPosition(target.position);
+  dockSide.value = target.side;
+};
+
+const settleFloatWindow = async () => {
+  const window = getCurrentWindow();
+  await dockToNearestEdge();
+  await window.setAlwaysOnTop(true);
+};
+
 const onPointerUp = () => {
-  if (pointerStart && dragging) {
+  const didDrag = pointerStart && dragging;
+  if (didDrag) {
     ignoreClick = true;
     requestAnimationFrame(() => (ignoreClick = false));
+    void settleFloatWindow().catch((error) => {
+      status.value = 'error';
+      statusText.value = String(error);
+    });
   }
   pointerStart = null;
 };
@@ -206,14 +286,15 @@ onUnmounted(() => stopListeners.forEach((stop) => stop()));
 </script>
 
 <template>
-  <v-app class="float-app">
+  <v-app :class="['float-app', dockSide ? `dock-${dockSide}` : '']">
     <v-btn
       class="capture-orb"
       :color="status === 'error' ? 'error' : status === 'success' ? 'tertiary' : 'primary'"
       variant="tonal"
       :size="ORB_SIZE"
+      :style="{ margin: `${ORB_MARGIN}px` }"
       rounded="lg"
-      elevation="3"
+      elevation="2"
       :icon="status === 'success' ? mdiRecordCircleOutline : mdiCameraOutline"
       :aria-label="statusText || '截图并插入笔记'"
       :loading="busy"
@@ -254,7 +335,14 @@ body,
 }
 
 .capture-orb {
-  margin: 4px;
   -webkit-app-region: no-drag;
+}
+
+.float-app.dock-left {
+  justify-content: flex-start;
+}
+
+.float-app.dock-top {
+  align-items: flex-start;
 }
 </style>

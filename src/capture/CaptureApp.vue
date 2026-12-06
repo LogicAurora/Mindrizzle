@@ -42,6 +42,7 @@ const canvasRef = ref<HTMLCanvasElement>();
 const screenImage = ref<HTMLImageElement>();
 const hasSelection = ref(false);
 const isWorking = ref(false);
+const isPreparingFrame = ref(true);
 const tool = ref<Tool>('select');
 const color = ref('#ff4d37');
 const strokeWidth = ref(5);
@@ -62,6 +63,7 @@ const canUndo = computed(() => marks.value.length > 0);
 const canRedo = computed(() => redoMarks.value.length > 0);
 let stopFrame: (() => void) | undefined;
 let stopShortcutError: (() => void) | undefined;
+let stopCaptureLoading: (() => void) | undefined;
 let didLoadTargets = false;
 let loadingFrameId: number | null = null;
 let lastFrameId: number | null = null;
@@ -485,6 +487,7 @@ const displayFrame = async (frame: Frame) => {
   } catch (error) {
     errorText.value = String(error);
   } finally {
+    isPreparingFrame.value = false;
     loadingFrameId = null;
     const pending = queuedFrame;
     queuedFrame = null;
@@ -631,6 +634,10 @@ onMounted(async () => {
     await displayFrame(createBrowserPreviewFrame());
     return;
   }
+  stopCaptureLoading = await listen('capture-loading', () => {
+    isPreparingFrame.value = true;
+    errorText.value = '';
+  });
   stopFrame = await listen<Frame>('capture-frame', (event) => void displayFrame(event.payload));
   stopShortcutError = await listen<string>(
     'capture-shortcut-unavailable',
@@ -644,6 +651,7 @@ onMounted(async () => {
 });
 
 const onKeyDown = (event: KeyboardEvent) => {
+  if (isPreparingFrame.value) return;
   if (event.key === 'Escape') cancel();
   if (event.key === 'Enter') {
     event.preventDefault();
@@ -666,6 +674,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 };
 
 onUnmounted(() => {
+  stopCaptureLoading?.();
   stopFrame?.();
   stopShortcutError?.();
   if (drawRafId) cancelAnimationFrame(drawRafId);
@@ -686,6 +695,11 @@ onUnmounted(() => {
           @pointercancel="onPointerUp"
         />
       </main>
+
+      <div v-if="isPreparingFrame" class="capture-loading">
+        <v-progress-circular indeterminate color="primary" />
+        <span>正在准备截图…</span>
+      </div>
 
       <v-card class="capture-dock" color="surface" elevation="8" rounded="xl">
         <div class="capture-dock__content">
@@ -838,6 +852,18 @@ body,
   place-items: center;
   overflow: hidden;
   background: rgb(var(--v-theme-scrim));
+}
+
+.capture-loading {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  inset: 0;
+  background: rgb(var(--v-theme-scrim));
+  color: rgb(var(--v-theme-on-scrim));
 }
 
 .canvas-stage {

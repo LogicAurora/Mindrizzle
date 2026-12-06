@@ -68,16 +68,35 @@ pub async fn start_screenshot_session(app: AppHandle, mode: Option<String>) -> R
         .restore_float
         .store(restore_float, Ordering::Release);
     let mode = normalize_capture_mode(mode.as_deref());
-    let captured = tauri::async_runtime::spawn_blocking(move || capture_desktop(mode))
+    let captures = tauri::async_runtime::spawn_blocking(capture_monitors)
         .await
         .map_err(|error| error.to_string())
         .and_then(|frame| frame);
-    let frame = match captured {
+    let captures = match captures {
+        Ok(captures) => captures,
+        Err(error) => {
+            restore_failed_capture(&app, &capture_window);
+            return Err(error);
+        }
+    };
+    let _ = capture_window.emit("capture-loading", ());
+    ensure_window_skips_taskbar(&capture_window, "截图窗口");
+    if let Err(error) = capture_window.show() {
+        restore_failed_capture(&app, &capture_window);
+        return Err(error.to_string());
+    }
+    if let Err(error) = capture_window.set_focus() {
+        restore_failed_capture(&app, &capture_window);
+        return Err(error.to_string());
+    }
+    let frame = tauri::async_runtime::spawn_blocking(move || compose_frame(captures, mode))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|frame| frame);
+    let frame = match frame {
         Ok(frame) => frame,
         Err(error) => {
-            if let Err(restore_error) = restore_float_window(&app) {
-                log::error!("恢复截图悬浮窗失败：{restore_error}");
-            }
+            restore_failed_capture(&app, &capture_window);
             return Err(error);
         }
     };
@@ -86,22 +105,6 @@ pub async fn start_screenshot_session(app: AppHandle, mode: Option<String>) -> R
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(frame.clone());
     let _ = capture_window.emit("capture-frame", frame);
-    if let Err(error) = capture_window.show() {
-        if let Err(restore_error) = restore_float_window(&app) {
-            log::error!("恢复截图悬浮窗失败：{restore_error}");
-        }
-        return Err(error.to_string());
-    }
-    if let Err(error) = capture_window.set_focus() {
-        capture_window.hide().map_err(|hide_error| {
-            log::error!("关闭未聚焦的截图窗口失败：{hide_error}");
-            hide_error.to_string()
-        })?;
-        if let Err(restore_error) = restore_float_window(&app) {
-            log::error!("恢复截图悬浮窗失败：{restore_error}");
-        }
-        return Err(error.to_string());
-    }
     Ok(())
 }
 
@@ -131,10 +134,26 @@ fn restore_float_window(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     if let Some(window) = app.get_webview_window("float") {
+        ensure_window_skips_taskbar(&window, "截图悬浮窗");
         window.show().map_err(|error| error.to_string())?;
         return Ok(());
     }
     Err("截图悬浮窗未创建".into())
+}
+
+pub(crate) fn ensure_window_skips_taskbar(window: &tauri::WebviewWindow, name: &str) {
+    if let Err(error) = window.set_skip_taskbar(true) {
+        log::warn!("设置{name}跳过任务栏失败：{error}");
+    }
+}
+
+fn restore_failed_capture(app: &AppHandle, window: &tauri::WebviewWindow) {
+    if let Err(error) = window.hide() {
+        log::error!("关闭截图窗口失败：{error}");
+    }
+    if let Err(error) = restore_float_window(app) {
+        log::error!("恢复截图悬浮窗失败：{error}");
+    }
 }
 
 #[tauri::command]
@@ -189,36 +208,22 @@ pub(crate) async fn start_from_shortcut(app: AppHandle) {
     if let Err(error) = start_screenshot_session(app.clone(), None).await {
         log::error!("全局快捷键启动截图失败：{error}");
         if let Some(window) = app.get_webview_window("float") {
+            ensure_window_skips_taskbar(&window, "截图悬浮窗");
             let _ = window.show();
             let _ = window.emit("capture-error", error);
         }
     }
 }
 
-fn capture_desktop(mode: String) -> Result<CaptureFrame, String> {
+fn capture_monitors() -> Result<Vec<(MonitorFrame, RgbaImage)>, String> {
     let monitors = Monitor::all().map_err(|error| error.to_string())?;
     if monitors.is_empty() {
         return Err("没有检测到可截图的显示器".into());
     }
-    let captures = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let workers = monitors
             .iter()
-            .map(|monitor| {
-                scope.spawn(move || {
-                    let frame = MonitorFrame {
-                        id: monitor.id().map_err(|error| error.to_string())?,
-                        name: monitor.friendly_name().map_err(|error| error.to_string())?,
-                        is_primary: monitor.is_primary().map_err(|error| error.to_string())?,
-                        x: monitor.x().map_err(|error| error.to_string())?,
-                        y: monitor.y().map_err(|error| error.to_string())?,
-                        width: monitor.width().map_err(|error| error.to_string())?,
-                        height: monitor.height().map_err(|error| error.to_string())?,
-                        scale_factor: monitor.scale_factor().map_err(|error| error.to_string())?,
-                    };
-                    let image = monitor.capture_image().map_err(|error| error.to_string())?;
-                    Ok::<_, String>((frame, image))
-                })
-            })
+            .map(|monitor| scope.spawn(move || capture_monitor(monitor)))
             .collect::<Vec<_>>();
         workers
             .into_iter()
@@ -228,8 +233,22 @@ fn capture_desktop(mode: String) -> Result<CaptureFrame, String> {
                     .map_err(|_| "显示器截图线程异常".to_string())?
             })
             .collect::<Result<Vec<_>, String>>()
-    })?;
-    compose_frame(captures, mode)
+    })
+}
+
+fn capture_monitor(monitor: &Monitor) -> Result<(MonitorFrame, RgbaImage), String> {
+    let frame = MonitorFrame {
+        id: monitor.id().map_err(|error| error.to_string())?,
+        name: monitor.friendly_name().map_err(|error| error.to_string())?,
+        is_primary: monitor.is_primary().map_err(|error| error.to_string())?,
+        x: monitor.x().map_err(|error| error.to_string())?,
+        y: monitor.y().map_err(|error| error.to_string())?,
+        width: monitor.width().map_err(|error| error.to_string())?,
+        height: monitor.height().map_err(|error| error.to_string())?,
+        scale_factor: monitor.scale_factor().map_err(|error| error.to_string())?,
+    };
+    let image = monitor.capture_image().map_err(|error| error.to_string())?;
+    Ok((frame, image))
 }
 
 fn compose_frame(

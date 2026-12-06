@@ -111,7 +111,7 @@ fn create_capture_windows(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
     const FLOAT_WINDOW_SIZE: f64 = 52.0;
-    const FLOAT_WINDOW_EDGE_MARGIN: f64 = 12.0;
+    const FLOAT_WINDOW_EDGE_MARGIN: f64 = 4.0;
 
     let float = WebviewWindowBuilder::new(app, "float", WebviewUrl::App("float.html".into()))
         .title("Mindrizzle Capture")
@@ -125,6 +125,7 @@ fn create_capture_windows(app: &mut tauri::App) -> tauri::Result<()> {
         .focused(false)
         .visible(false)
         .build()?;
+    capture::ensure_window_skips_taskbar(&float, "截图悬浮窗");
     if let Ok(monitors) = xcap::Monitor::all()
         && let Some(monitor) = monitors
             .iter()
@@ -138,15 +139,17 @@ fn create_capture_windows(app: &mut tauri::App) -> tauri::Result<()> {
             x, y,
         )));
     }
-    WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("capture.html".into()))
-        .title("截图速记")
-        .fullscreen(true)
-        .resizable(false)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .build()?;
+    let capture_window =
+        WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("capture.html".into()))
+            .title("截图速记")
+            .fullscreen(true)
+            .resizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .build()?;
+    capture::ensure_window_skips_taskbar(&capture_window, "截图窗口");
     Ok(())
 }
 

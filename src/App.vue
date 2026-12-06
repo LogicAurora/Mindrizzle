@@ -344,6 +344,7 @@ const minimizeToFloat = async () => {
   try {
     const float = await WebviewWindow.getByLabel('float');
     if (!float) throw new Error('截图悬浮窗未创建');
+    await float.setSkipTaskbar(true).catch((error) => logError(getErrorMessage(error)));
     await float.show();
     await appWindow?.hide();
     isCloseDialogOpen.value = false;

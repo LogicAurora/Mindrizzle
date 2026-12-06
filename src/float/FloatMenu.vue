@@ -89,4 +89,8 @@ body,
   overflow: hidden;
   background: transparent !important;
 }
+
+.float-menu-card {
+  margin: 8px;
+}
 </style>
