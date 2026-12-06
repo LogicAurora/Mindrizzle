@@ -3,6 +3,7 @@ import { mdiSwapVertical } from '@mdi/js';
 import { onMounted, onUnmounted, ref } from 'vue';
 
 import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
+import { isAdaptiveCursorEnabled, saveAdaptiveCursorPreference } from '../../utils/adaptiveCursor';
 import {
   applyCanvasAutoPan,
   CANVAS_AUTO_PAN_RANGE,
@@ -47,6 +48,11 @@ function selectTitleRollDirection(direction: unknown) {
   // 按钮组挂载时会带着当前值回调一次，相同值直接忽略，避免覆盖尚未读回的偏好
   if (!isTitleRollDirection(direction) || direction === titleRollDirection.value) return;
   void saveTitleRollDirection(direction).catch(reportSettingsError);
+}
+
+function toggleAdaptiveCursor(value: unknown) {
+  if (typeof value !== 'boolean') return;
+  void saveAdaptiveCursorPreference(value).catch(reportSettingsError);
 }
 
 function updateAutoPanEdge(value: unknown) {
@@ -100,6 +106,23 @@ onUnmounted(() => {
 </script>
 <template>
   <MdrSettingsPageBase title="界面" subtitle="调整应用界面的交互细节。" :icon="mdiSwapVertical">
+    <section class="settings-section">
+      <div class="settings-section-head">
+        <div>
+          <div class="settings-section-title">自适应光标</div>
+          <div class="settings-section-caption">
+            光标会贴合按钮与文本输入框，关闭后恢复系统光标。
+          </div>
+        </div>
+      </div>
+      <v-switch
+        :model-value="isAdaptiveCursorEnabled"
+        color="primary"
+        label="启用自适应光标"
+        hide-details
+        @update:model-value="toggleAdaptiveCursor"
+      />
+    </section>
     <section class="settings-section">
       <div class="settings-section-head">
         <div>

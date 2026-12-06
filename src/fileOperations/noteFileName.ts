@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MIT
-
 // 与 Rust resolve_mdrf_file_name 的规则保持一致，两端校验漂移会让文件名只在其中一端被拒
 export const NOTE_FILE_NAME_MAX_LEN = 50;
 

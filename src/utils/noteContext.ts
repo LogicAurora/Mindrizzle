@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 export interface CurrentNoteRef {
   fileName: string;
   dir?: string;

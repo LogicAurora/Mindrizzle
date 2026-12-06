@@ -69,6 +69,7 @@ import { useTourKit, TourKitLayer } from '../utils/tour-kit';
 import { homeTourSteps } from '../utils/tour-kit/tours/homeTour';
 import { mdiCompassOutline } from '@mdi/js';
 import { getSetting, setSetting } from '../utils/settingsStore.ts';
+import { checkFirstRunSetup, onFirstRunSetupFinished } from '../utils/firstRunSetup';
 
 const RECENT_LIMIT = 5;
 const HEATMAP_DAYS = 90;
@@ -92,6 +93,9 @@ const errorMessage = ref('');
 const today = ref(new Date());
 let todayTimer: number | undefined;
 let tourAutoStartTimer: number | undefined;
+let stopFirstRunSetupListener: (() => void) | undefined;
+
+const TOUR_AUTO_START_DELAY = 600;
 
 const noteByKey = computed(() => new Map(notes.value.map((note) => [pinKeyOf(note), note])));
 
@@ -595,6 +599,20 @@ const markTourDone = () => {
   });
 };
 
+function startTourSoon() {
+  tourAutoStartTimer = window.setTimeout(() => tour.start(), TOUR_AUTO_START_DELAY);
+}
+
+// 首次启动要先完成初始设置，教程排在设置弹窗关闭之后
+async function scheduleTourAutoStart() {
+  if (await getSetting<boolean>('tour-home-done')) return;
+  if (await checkFirstRunSetup()) {
+    stopFirstRunSetupListener = onFirstRunSetupFinished(startTourSoon);
+    return;
+  }
+  startTourSoon();
+}
+
 onMounted(async () => {
   void loadHomeData();
   todayTimer = window.setInterval(() => {
@@ -603,13 +621,15 @@ onMounted(async () => {
   }, 60_000);
   tour.onComplete(markTourDone);
   tour.onExit(markTourDone);
-  if (await getSetting<boolean>('tour-home-done')) return;
-  tourAutoStartTimer = window.setTimeout(() => tour.start(), 600);
+  void scheduleTourAutoStart().catch((error: unknown) => {
+    console.warn('检查引导状态失败', error);
+  });
 });
 
 onBeforeUnmount(() => {
   if (todayTimer !== undefined) window.clearInterval(todayTimer);
   if (tourAutoStartTimer !== undefined) window.clearTimeout(tourAutoStartTimer);
+  stopFirstRunSetupListener?.();
 });
 </script>
 

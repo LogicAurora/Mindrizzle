@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-02 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 09 性能：节流与缓存
 
@@ -12,13 +12,16 @@ flowchart TB
     C["geometryRafId<br/>scheduleGeometryRefresh → recomputeMasks"]
     D["virtualRafId<br/>scheduleVirtualReconcile → runVirtualReconcileFrame<br/>每帧按批挂载/销毁块"]
     E["metricsFrame<br/>scheduleScrollMetrics"]
-    F["previewRafId<br/>updateAddPreview → applyAddPreview"]
+    F["previewRafId<br/>updateAddPreview → applyAddPreview<br/>画布平移时清除预览"]
     G["contentResizeFrame<br/>onContentResize → syncAutoHeight"]
-    H["tmSyncRaf / bridgeRaf<br/>block-handle 内"]
+    H["tmSyncRaf / bridgeRaf<br/>可见 popup 才测量，rAF 与延迟兜底互斥"]
     I["rtTargetFrame / rtVisibleFrame<br/>帧内缓存"]
     J["toolbarRefreshFrame / selectionRefreshFrame / handlesRefreshFrame<br/>富文本选区与工具栏"]
     K["fingerDragFrame / handleDragFrame<br/>触摸选文拖动合并"]
     L["hoverUiFrame<br/>scroll → updateHoverUi"]
+    M["Vue node 宽度约束<br/>queueMicrotask 避免渲染期同步 dispatch"]
+    N["选区工具栏 pointermove<br/>浮层命中时跳过选区与布局测量"]
+    O["hover placement<br/>复用 viewport / clip 几何"]
   end
 ```
 
@@ -31,11 +34,12 @@ flowchart TB
   D["浏览器派发事件"] --> C
   C --> E["按事件目标祖先反查归属块<br/>owners: WeakMap<Element, entry[]>"]
   E --> F["归属块的全部 entry 执行"]
-  E --> G["其余 entry 仅 isActive() 为真时执行"]
+  E --> G["pointermove / canvas-transform 仅遍历响应式维护的 activeEntries"]
+  E --> H["其他事件仍按需检查 isActive()"]
 ```
 
 > 每个富文本块各挂十几份 `window/document` 监听时，一次 pointermove / selectionchange / pan 帧都要跑 N 遍；
-> 共享派发后事件总数与块数无关，非交互块只付一次 `isActive` 判读。
+> 共享派发后事件总数与块数无关；高频事件的非交互块由响应式 watcher 维护活跃索引，不再逐帧判读。
 > 归属 DOM 在 `onMounted` 时可能还没建立（子组件先于父级 `editor.mount`），所以未解析的 entry 留到首次事件再登记。
 
 ## 图 9.2 缓存表汇总
@@ -50,7 +54,7 @@ flowchart TB
   end
   subgraph 显式缓存
     F["edgeMasksMap / cornerHitsMap<br/>shallowRef + recomputeMasks"]
-    G["paperclipCandidates<br/>shallowRef"]
+    G["paperclipCandidates + paperclipCells<br/>shallowRef + 空间网格"]
     H["virtualSnapshots<br/>shallowRef"]
     I["dragDom / dragHandleEl / dragSettingsEl<br/>会话开始时缓存"]
     J["cachedScrollRect<br/>触摸选文手势内缓存 editor-scroll 矩形"]
@@ -86,6 +90,8 @@ flowchart LR
 ## 维护提示
 
 - 新增逐帧路径 → 检查是否走 rAF + 是否读 DOM
+- 工具栏内部 pointermove 只更新交互态，不重新测量选区与浮层布局
+- 曲别针指针命中按 content 坐标查邻近网格；仅在候选重算时重建索引
 - 视口外块提示（ViewportEdgeMarkers）只读 `viewRect` 缓存尺寸与 `layout`，方向段合并后写单条 `path`，不要改成逐块 DOM 节点；path 是 O(N) 字符串重建，所以在 pan 的 `flush: 'post'` watch 里按 `EDGE_MARKER_REFRESH_PX` 位移阈值降频、平移落定（`panRafId === 0`）补齐，不要挪进独立 rAF（会落后画布一帧）
 - 拖拽热路径禁止每帧重扫 `state.items`：吸附候选与落点目标在会话开始时快照，松手即清空（见 `04-drag-resize.md`）
 - 新增缓存 → 更新图 9.2，并说明失效条件（如 `cachedScrollRect` 仅在手势内有效，起止必清）

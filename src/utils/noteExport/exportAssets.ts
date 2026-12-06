@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 const INTERACTIVE_SELECTORS = [
   '.floating-handle',
   '.side-settings',

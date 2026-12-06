@@ -1,8 +1,11 @@
 [package]
 name = "Mindrizzle"
 version = "0.0.1-alpha.5"
-description = "Catch your mind drizzle."
-authors = ["Ivan Hu233"]
+description = "Mindrizzle 是一款画布式桌面笔记应用：文字、代码与零散的念头，都能铺展在同一张无限画布上，自由落位、彼此连接，在梳理中渐渐成形。"
+authors = ["胡刘嘉毅 and the LogicAurora Authors"]
+license = "GPL-3.0-only"
+repository = "https://github.com/LogicAurora/Mindrizzle"
+homepage = "https://github.com/LogicAurora/Mindrizzle"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -15,25 +18,26 @@ name = "mindrizzle_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.4", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "2.12.5", features = [] }
-tauri-plugin-log = { version = "2.10.1" }
-tauri-plugin-opener = "2.7.2"
-tauri-plugin-dialog = "2.8.3"
+tauri = { version = "2.13.0", features = ["macos-private-api"] }
+tauri-plugin-log = { version = "2.10.2" }
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-dialog = "2.9.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 platform-dirs = "0.3.0"
 quick-xml = { version = "0.42.0", features = ["serialize", "encoding"] }
 tokio = "1.54.1"
 chrono = "0.4.45"
-log = "0.4.34"
+log = "0.4.35"
 tar = "0.4.46"
-flate2 = "1.1.10"
-walkdir = "2.5.0"
-anyhow = "1.0.104"
+flate2 = "1.1.11"
+walkdir = "2.5.1"
+anyhow = "1.0.105"
 base64 = "0.23.1"
+uuid = { version = "1.20.0", features = ["v4"] }
 image = { version = "0.25.10", default-features = false, features = [
   "bmp",
   "gif",
@@ -42,10 +46,13 @@ image = { version = "0.25.10", default-features = false, features = [
   "tiff",
   "webp",
 ] }
-url = "2.5.8"
+url = "2.5.9"
 wallpaper = "3.2.0"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
-tauri-plugin-single-instance = "2"
-tauri-plugin-os = "2"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-os = "2.4.0"
+tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-notification = "2.8.0"
+xcap = "0.9.10"
 

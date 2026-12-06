@@ -21,7 +21,10 @@ import {
   watch,
 } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { listen } from '@tauri-apps/api/event';
 import { isTauri } from '@tauri-apps/api/core';
+import { exit } from '@tauri-apps/plugin-process';
 
 import { attachConsole } from '@tauri-apps/plugin-log';
 import { useDisplay } from 'vuetify';
@@ -31,6 +34,7 @@ import { error as logError } from '@tauri-apps/plugin-log';
 import QuickOpenPalette from './Controls/QuickOpenPalette.vue';
 import OsFileOpenBridge from './Controls/OsFileOpenBridge.vue';
 import UpdateDialog from './Controls/UpdateDialog.vue';
+import FirstRunSetupDialog from './Controls/FirstRunSetupDialog.vue';
 import {
   checkForUpdatesOnStartup,
   disposeUpdateListener,
@@ -39,6 +43,8 @@ import {
 } from './lib/updateStore';
 import { getErrorMessage } from './utils/getErrorMessage';
 import { toolbarSelectionKey } from './utils/toolbarSelection';
+import AdaptiveCursor from 'vuetify-adaptive-cursor';
+import 'vuetify-adaptive-cursor/style.css';
 
 if (isTauri()) {
   attachConsole();
@@ -50,6 +56,9 @@ if (isTauri()) {
 }
 
 const router = useRouter();
+const isCloseDialogOpen = ref(false);
+let stopCloseRequest: (() => void) | undefined;
+let stopCaptureSettingsRequest: (() => void) | undefined;
 
 onMounted(async () => {
   await router.isReady();
@@ -59,6 +68,12 @@ onMounted(async () => {
 
   try {
     const win = getCurrentWindow();
+    stopCloseRequest = await listen('main-close-requested', () => {
+      isCloseDialogOpen.value = true;
+    });
+    stopCaptureSettingsRequest = await listen('open-capture-settings', () => {
+      void router.push('/settings/capture').catch((error) => logError(getErrorMessage(error)));
+    });
     await win.show();
   } catch (error) {
     logError(getErrorMessage(error));
@@ -73,6 +88,8 @@ import {
 } from './utils/routeTransition';
 import { loadCanvasAutoPan } from './utils/canvasAutoPan';
 import { loadTitleRollDirection, titleRollDirection } from './utils/uiPreference';
+import { isAdaptiveCursorEnabled, loadAdaptiveCursorPreference } from './utils/adaptiveCursor';
+import { checkFirstRunSetup } from './utils/firstRunSetup';
 import { activeEasterEggEffect, attachSecretKeyboard, playEasterEgg } from './utils/easterEggs';
 import { isDeveloperMode } from './utils/developerMode';
 import { Z_LAYER } from './Controls/Canvas/Core/zIndex';
@@ -296,8 +313,15 @@ onMounted(() => {
   bootTitleTimer = window.setTimeout(() => {
     isBootTitleVisible.value = false;
   }, BOOT_TITLE_DURATION);
-  void Promise.all([loadTitleRollDirection(), loadCanvasAutoPan()]).catch((error: unknown) => {
+  void Promise.all([
+    loadTitleRollDirection(),
+    loadCanvasAutoPan(),
+    loadAdaptiveCursorPreference(),
+  ]).catch((error: unknown) => {
     // 浏览器调试环境无 IPC，上报前守卫
+    if (isTauri()) logError(getErrorMessage(error));
+  });
+  void checkFirstRunSetup().catch((error: unknown) => {
     if (isTauri()) logError(getErrorMessage(error));
   });
   detachSecretKeyboard = attachSecretKeyboard({
@@ -308,11 +332,25 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopCloseRequest?.();
+  stopCaptureSettingsRequest?.();
   if (bootTitleTimer !== undefined) clearTimeout(bootTitleTimer);
   clearTimeout(titleSwitchTimer);
   detachSecretKeyboard?.();
   disposeUpdateListener();
 });
+
+const minimizeToFloat = async () => {
+  try {
+    const float = await WebviewWindow.getByLabel('float');
+    if (!float) throw new Error('截图悬浮窗未创建');
+    await float.show();
+    await appWindow?.hide();
+    isCloseDialogOpen.value = false;
+  } catch (error) {
+    logError(getErrorMessage(error));
+  }
+};
 
 const titleRollName = computed(() =>
   titleRollDirection.value === 'top-down' ? 'title-roll-down' : 'title-roll-up',
@@ -366,6 +404,7 @@ function navigateFromMenu(path: string) {
 
 <template>
   <v-app class="container" :style="{ '--app-toolbar-height': toolbarHeight }">
+    <AdaptiveCursor :enabled="isAdaptiveCursorEnabled" />
     <OsFileOpenBridge />
     <div class="window-outline" />
     <div
@@ -497,6 +536,19 @@ function navigateFromMenu(path: string) {
     </v-main>
     <QuickOpenPalette />
     <UpdateDialog />
+    <FirstRunSetupDialog />
+    <v-dialog style="z-index: 4000" v-model="isCloseDialogOpen" max-width="420" persistent>
+      <v-card>
+        <v-card-title>要如何关闭 Mindrizzle？</v-card-title>
+        <v-card-text>退出应用，或缩小到桌面悬浮球并继续使用截图。</v-card-text>
+        <v-card-actions>
+          <v-btn variant="text" @click="isCloseDialogOpen = false">取消</v-btn>
+          <v-spacer />
+          <v-btn variant="tonal" @click="minimizeToFloat">缩小到悬浮球</v-btn>
+          <v-btn color="primary" @click="exit(0)">退出应用</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
     <div
       class="loading-curtain"
       :class="`is-${curtainState}`"

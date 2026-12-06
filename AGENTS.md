@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-Mindrizzle 是把笔记放上无限画布的桌面应用：内容以「块」的形式自由摆放，块内可嵌富文本或代码块，笔记以 `.mdrf` 归档存于本地。
+Mindrizzle 是一款画布式桌面笔记应用：内容以「块」的形式自由摆放在无限画布上，块内可嵌富文本或代码块，笔记以 `.mdrf` 归档存于本地。
 
 - 前端：Vue 3 + TypeScript + Vite + Vuetify，包管理用 bun
 - 编辑器：ProseKit / ProseMirror / KaTeX / highlight.js

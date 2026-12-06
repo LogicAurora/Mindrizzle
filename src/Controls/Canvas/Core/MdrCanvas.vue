@@ -162,7 +162,12 @@
 
       <div
         v-if="
-          hasHoverPointer && addPreviewPos && addPreviewKey && previewVisible && !isAnnotationMode
+          hasHoverPointer &&
+          addPreviewPos &&
+          addPreviewKey &&
+          previewVisible &&
+          !isAnnotationMode &&
+          !isPanning
         "
         class="add-preview"
         :style="addPreviewStyle"
@@ -189,7 +194,12 @@
     <!-- 箭头用屏幕坐标、不随画布变换，所以定位在容器层 -->
     <div
       v-if="
-        !isMobileDevice() && !isAnnotationMode && addPreviewPos && addPreviewKey && !previewVisible
+        !isMobileDevice() &&
+        !isAnnotationMode &&
+        addPreviewPos &&
+        addPreviewKey &&
+        !previewVisible &&
+        !isPanning
       "
       class="add-preview-arrow"
       :style="previewArrowStyle"
@@ -215,6 +225,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  triggerRef,
   nextTick,
   onMounted,
   onUnmounted,
@@ -286,7 +297,7 @@ import {
   type Point,
   type ViewportOrigin,
 } from '../../../utils/canvasCoords.ts';
-import { generateBlockUuid } from '../../../utils/blockUuid.ts';
+import { claimMappedUuid, generateBlockUuid } from '../../../utils/blockUuid.ts';
 import { canvasAutoPan } from '../../../utils/canvasAutoPan.ts';
 import type {
   ClipboardBlock,
@@ -294,7 +305,7 @@ import type {
   ClipboardSnapshot,
   ClipboardSource,
 } from '../../../utils/blockClipboard.ts';
-import { copyComponentFiles } from '../../../utils/componentDataStore.ts';
+import { copyComponentFiles, isValidComponentUuid } from '../../../utils/componentDataStore.ts';
 import { getErrorMessage } from '../../../utils/getErrorMessage.ts';
 import { getCurrentNote } from '../../../utils/noteContext.ts';
 import {
@@ -632,7 +643,11 @@ watch(
   isPanning,
   (active) => {
     document.body.classList.toggle('canvas-panning', active);
-    if (active) return;
+    if (active) {
+      cancelPreviewFrame();
+      addPreviewPos.value = null;
+      return;
+    }
     window.dispatchEvent(
       new CustomEvent('Mindrizzle:canvas-transform', { detail: { zoom: zoom.value } }),
     );
@@ -719,7 +734,8 @@ const mouseScreen = ref({ x: -9999, y: -9999 });
 
 const updateMousePos = (e: MouseEvent | PointerEvent) => {
   // hover 转发与 hideAllBlockHandles 的伪 pointermove 分别带布局坐标与 -9999，混进 lastMouse 会让贴边判定反向且速度拉满
-  if (!e.isTrusted) return;
+  if (!e.isTrusted || (e.type === 'pointermove' && (e as PointerEvent).pointerType === 'mouse'))
+    return;
   const target = e.target as HTMLElement;
   const isCanvasTarget = target.closest?.('.canvas-container') === canvasContainerRef.value;
   const hasActivePointerSession =
@@ -1213,7 +1229,7 @@ const cornerStyleOf = (id: string): CSSProperties => {
 const recomputeMasks = () => {
   edgeMasksMap.value = computeEdgeMasks();
   cornerHitsMap.value = computeCornerHits();
-  paperclipCandidates.value = computePaperclipCandidates();
+  setPaperclipCandidates(computePaperclipCandidates());
 };
 
 // autoHeight 逐字符改高、O(N²) 刷新会卡输入，所以高频路径合并到每帧一次
@@ -2237,6 +2253,14 @@ interface PaperclipCandidate {
   linked: boolean;
 }
 
+interface PaperclipSearch {
+  point: { x: number; y: number };
+  scale: number;
+  bestKey: string | null;
+  bestOrder: number;
+  bestDistanceSquared: number;
+}
+
 // popup 上侧开启会盖住曲别针，所以此时清空
 const paperclipCandidateOf = (first: CanvasItem, second: CanvasItem): PaperclipCandidate | null => {
   const key = pairKey(first.uuid, second.uuid);
@@ -2262,25 +2286,84 @@ const computePaperclipCandidates = (): PaperclipCandidate[] => {
 };
 
 const paperclipCandidates = shallowRef<PaperclipCandidate[]>([]);
+// 64 content px 覆盖最小缩放 0.5 下的 32px 命中半径，指针查询最多检查 3×3 个网格
+const PAPERCLIP_CELL_SIZE = 64;
+const PAPERCLIP_PROXIMITY_SQUARED = PAPERCLIP_PROXIMITY * PAPERCLIP_PROXIMITY;
+const PAPERCLIP_CELL_RADIUS = Math.ceil(PAPERCLIP_PROXIMITY / ZOOM_MIN / PAPERCLIP_CELL_SIZE);
+const paperclipCells = new Map<number, Map<number, PaperclipCandidate[]>>();
+const paperclipCandidateOrder = new Map<string, number>();
+
+const setPaperclipCandidates = (candidates: PaperclipCandidate[]) => {
+  paperclipCandidates.value = candidates;
+  paperclipCells.clear();
+  paperclipCandidateOrder.clear();
+  candidates.forEach((candidate, order) => {
+    paperclipCandidateOrder.set(candidate.key, order);
+    const cellX = Math.floor(candidate.x / PAPERCLIP_CELL_SIZE);
+    const cellY = Math.floor(candidate.y / PAPERCLIP_CELL_SIZE);
+    let column = paperclipCells.get(cellX);
+    if (!column) {
+      column = new Map();
+      paperclipCells.set(cellX, column);
+    }
+    const cell = column.get(cellY);
+    if (cell) cell.push(candidate);
+    else column.set(cellY, [candidate]);
+  });
+};
+
+const searchPaperclipCell = (cellX: number, cellY: number, search: PaperclipSearch) => {
+  const candidates = paperclipCells.get(cellX)?.get(cellY);
+  if (!candidates) return;
+  for (const candidate of candidates) {
+    const deltaX = (candidate.x - search.point.x) * search.scale;
+    const deltaY = (candidate.y - search.point.y) * search.scale;
+    const distanceSquared = deltaX * deltaX + deltaY * deltaY;
+    const order = paperclipCandidateOrder.get(candidate.key);
+    if (order === undefined) continue;
+    const isCloser = distanceSquared < search.bestDistanceSquared;
+    const isEarlierTie = distanceSquared === search.bestDistanceSquared && order < search.bestOrder;
+    if (distanceSquared > PAPERCLIP_PROXIMITY_SQUARED || (!isCloser && !isEarlierTie)) continue;
+    search.bestDistanceSquared = distanceSquared;
+    search.bestOrder = order;
+    search.bestKey = candidate.key;
+  }
+};
+
+const nearestPaperclipKey = (point: { x: number; y: number }): string | null => {
+  const centerX = Math.floor(point.x / PAPERCLIP_CELL_SIZE);
+  const centerY = Math.floor(point.y / PAPERCLIP_CELL_SIZE);
+  const search: PaperclipSearch = {
+    point,
+    scale: zoom.value,
+    bestKey: null,
+    bestOrder: Infinity,
+    bestDistanceSquared: Infinity,
+  };
+  for (
+    let cellX = centerX - PAPERCLIP_CELL_RADIUS;
+    cellX <= centerX + PAPERCLIP_CELL_RADIUS;
+    cellX += 1
+  ) {
+    for (
+      let cellY = centerY - PAPERCLIP_CELL_RADIUS;
+      cellY <= centerY + PAPERCLIP_CELL_RADIUS;
+      cellY += 1
+    ) {
+      searchPaperclipCell(cellX, cellY, search);
+    }
+  }
+  return search.bestKey;
+};
 
 // 每帧对缓存候选判距记录最近命中 key，显隐经 v-show 切换
 const nearClipKey = ref<string | null>(null);
 const updateNearClip = (clientX: number, clientY: number) => {
   const cr = viewRect.value;
   if (!cr) return;
-  let best: string | null = null;
-  let bestDist = Infinity;
-  paperclipCandidates.value.forEach((c) => {
-    // 曲别针在 .canvas 内，所以屏幕位置需加 origin/pan/容器偏移
-    const sx = c.x * zoom.value + origin.x + pan.x + cr.left;
-    const sy = c.y * zoom.value + origin.y + pan.y + cr.top;
-    const d = Math.hypot(sx - clientX, sy - clientY);
-    if (d <= PAPERCLIP_PROXIMITY && d < bestDist) {
-      bestDist = d;
-      best = c.key;
-    }
-  });
-  if (nearClipKey.value !== best) nearClipKey.value = best;
+  const point = screenToContent(canvasTransform(), cr, clientX, clientY);
+  const next = nearestPaperclipKey(point);
+  if (nearClipKey.value !== next) nearClipKey.value = next;
 };
 
 // 块拖拽走自定义路径、VDR 冲突检测不触发，所以松开时自行检测重叠并回退
@@ -3268,6 +3351,7 @@ const applyAddPreview = () => {
     !hasHoverPointer.value ||
     state.selectedIds.size > 0 ||
     !addPreviewKey.value ||
+    isPanning.value ||
     selectionState.active ||
     customDrag.active
   ) {
@@ -3286,6 +3370,7 @@ const updateAddPreview = (e: MouseEvent) => {
     !hasHoverPointer.value ||
     state.selectedIds.size > 0 ||
     !addPreviewKey.value ||
+    isPanning.value ||
     selectionState.active ||
     customDrag.active
   ) {
@@ -3437,7 +3522,7 @@ const onBlockPopupTopChange = (e: Event) => {
 
 // 候选改为缓存后，需在 popup 上侧开关/链接变化时显式刷新
 watch([popupTopOpen, linkedPairs], () => {
-  paperclipCandidates.value = computePaperclipCandidates();
+  setPaperclipCandidates(computePaperclipCandidates());
 });
 
 interface ScreenRect {
@@ -3704,6 +3789,7 @@ const isHoverOwnerLocked = (e: MouseEvent): boolean =>
   e.button !== 0 ||
   !!resizeSession ||
   selectionState.active ||
+  panSession.active ||
   customDrag.active ||
   !!popupActiveUuid.value ||
   e.ctrlKey ||
@@ -3789,13 +3875,19 @@ const handleCanvasFocusin = (e: FocusEvent) => {
 // #endregion 框选收尾与点击
 
 // #region 数据同步与布局刷新
+// 富文本正文等只在 flushConfig / saveConfig 时回写，保存与复制取用时都得先拉一次
+const flushedConfigOf = (item: CanvasItem): WidgetConfig => {
+  const inst = componentRefs.value[item.uuid];
+  const saved = inst?.flushConfig?.() ?? inst?.saveConfig?.();
+  return saved ? ({ ...item.config, ...saved } as WidgetConfig) : item.config;
+};
+
 const syncComponentData = () => {
   state.items.forEach((item) => {
-    const inst = componentRefs.value[item.uuid];
-    const saved = inst?.flushConfig?.() ?? inst?.saveConfig?.();
-    if (saved) {
-      item.config = { ...item.config, ...saved } as WidgetConfig;
-    }
+    // 虚拟化实例是占位重建的，其内部状态（如富文本空 doc）不可信；config 已在 virtualizeBlock 落库
+    if (isVirtualized(item.uuid)) return;
+    const config = flushedConfigOf(item);
+    if (config !== item.config) item.config = config;
   });
 };
 
@@ -3817,7 +3909,9 @@ const refreshLayout = () => {
 // 块删除后其曲别针链接失效，随 items 变化自动清理
 watch(
   () => state.items.map((it) => it.uuid),
-  (ids) => {
+  (ids, previousIds) => {
+    const previousIdSet = new Set(previousIds);
+    const addedItems = state.items.filter((item) => !previousIdSet.has(item.uuid));
     const idSet = new Set(ids);
     linkedPairs.value = new Set(
       Array.from(linkedPairs.value).filter((k) => k.split('|').every((id) => idSet.has(id))),
@@ -3826,8 +3920,7 @@ watch(
     Array.from(virtualScrolls.keys()).forEach((id) => {
       if (!idSet.has(id)) virtualScrolls.delete(id);
     });
-    // 必须赶在首次渲染前定好虚拟集，否则远离视口的新块会先建实例再被销毁
-    reconcileVirtualBlocks();
+    reconcileVirtualBlocks(addedItems);
   },
 );
 
@@ -4058,10 +4151,9 @@ const onExtractComponent = (event: Event) => {
 const VIRTUAL_MARGIN = 400;
 // 已挂载的块要退得更远才销毁，否则平移在边界抖动时会反复重建 ProseMirror 实例
 const VIRTUAL_RELEASE_MARGIN = 900;
-// 每帧只换手少量块：重建实例与克隆整棵 DOM 都很重，一次做完会卡住平移
-const VIRTUAL_TASKS_PER_FRAME = 2;
-// 平移中每帧只挂载一个块，实例初始化再贵也只吃掉一帧的一部分
-const VIRTUAL_TASKS_PER_PAN_FRAME = 1;
+const VIRTUAL_IDLE_TIMEOUT_MS = 80;
+const VIRTUAL_SCAN_LIMIT = 48;
+const VIRTUAL_MIN_IDLE_MS = 1;
 
 // 快照表既是"已虚拟化"的标记也是占位内容：从未渲染过的块存空串，回视口时按 config 重建
 const virtualSnapshots = shallowRef<Record<string, string>>({});
@@ -4196,63 +4288,151 @@ interface VirtualTask {
   action: VirtualAction;
 }
 
-const collectVirtualTasks = (): VirtualTask[] => {
-  const focused = focusedUuid();
-  const tasks: VirtualTask[] = [];
-  state.items.forEach((item) => {
-    const isMounted = !isVirtualized(item.uuid);
-    if (focused === item.uuid || isBlockPinned(item) || isBlockNearViewport(item, isMounted)) {
-      if (!isMounted) tasks.push({ id: item.uuid, item, action: 'mount' });
-      return;
-    }
-    if (isMounted) tasks.push({ id: item.uuid, item, action: 'release' });
-  });
-  return tasks;
+const virtualTaskOf = (
+  item: CanvasItem,
+  focusedId: string | null,
+  isPanMoving: boolean,
+): VirtualTask | null => {
+  const isMounted = !isVirtualized(item.uuid);
+  const isRequired =
+    focusedId === item.uuid || isBlockPinned(item) || isBlockNearViewport(item, isMounted);
+  if (isRequired) return isMounted ? null : { id: item.uuid, item, action: 'mount' };
+  if (isMounted && !isPanMoving) return { id: item.uuid, item, action: 'release' };
+  return null;
 };
 
-const applyVirtualTasks = (tasks: VirtualTask[]) => {
-  const nextSnapshots = { ...virtualSnapshots.value };
-  const touchedIds: string[] = [];
-  tasks.forEach(({ id, item, action }) => {
-    const isMounted = nextSnapshots[id] === undefined;
-    if (action === 'mount') {
-      if (!isMounted) return;
-      delete nextSnapshots[id];
-    } else {
-      // 收集后块可能已回到近区，别再销毁一次
-      if (!isMounted || isBlockNearViewport(item, true)) return;
-      nextSnapshots[id] = virtualizeBlock(item);
-    }
-    touchedIds.push(id);
-  });
-  if (!touchedIds.length) return;
-  virtualSnapshots.value = nextSnapshots;
-  // 换手两边的 DOM 都是新渲染的，所以都要把块内滚动还原
-  restoreScrollsSoon(touchedIds);
+const applyVirtualTask = (
+  task: VirtualTask,
+  focusedId: string | null,
+  isPanMoving: boolean,
+): boolean => {
+  const isMounted = !isVirtualized(task.id);
+  if (task.action === 'mount') {
+    if (
+      isMounted ||
+      (focusedId !== task.id && !isBlockPinned(task.item) && !isBlockNearViewport(task.item, false))
+    )
+      return false;
+    delete virtualSnapshots.value[task.id];
+  } else {
+    if (
+      !isMounted ||
+      isPanMoving ||
+      focusedId === task.id ||
+      isBlockPinned(task.item) ||
+      isBlockNearViewport(task.item, true)
+    )
+      return false;
+    virtualSnapshots.value[task.id] = virtualizeBlock(task.item);
+  }
+  triggerRef(virtualSnapshots);
+  restoreScrollsSoon([task.id]);
+  return true;
 };
 
-// 加载文档要赶在首次渲染前定好虚拟集，这里同步全量执行
-const reconcileVirtualBlocks = () => {
-  if (isCapturingExport) return;
-  applyVirtualTasks(collectVirtualTasks());
+const seedVirtualPlaceholders = (items: CanvasItem[], includeMounted: boolean) => {
+  let changed = false;
+  for (const item of items) {
+    if (
+      isVirtualized(item.uuid) ||
+      (!includeMounted && componentRefs.value[item.uuid]) ||
+      isBlockPinned(item) ||
+      isBlockNearViewport(item, false)
+    )
+      continue;
+    virtualSnapshots.value[item.uuid] = '';
+    changed = true;
+  }
+  if (changed) triggerRef(virtualSnapshots);
 };
 
+interface VirtualIdleDeadline {
+  didTimeout: boolean;
+  timeRemaining: () => number;
+}
+
+let virtualItems: CanvasItem[] = [];
+let virtualCursor = 0;
+let virtualPassActive = false;
+let virtualPassPending = false;
+let virtualIdleId: number | null = null;
 let virtualRafId = 0;
 
-const runVirtualReconcileFrame = () => {
+const scheduleVirtualSlice = () => {
+  if (virtualIdleId !== null || virtualRafId) return;
+  if (typeof window.requestIdleCallback === 'function') {
+    virtualIdleId = window.requestIdleCallback(runVirtualReconcileSlice, {
+      timeout: VIRTUAL_IDLE_TIMEOUT_MS,
+    });
+    return;
+  }
+  virtualRafId = requestAnimationFrame(() =>
+    runVirtualReconcileSlice({
+      didTimeout: true,
+      timeRemaining: () => VIRTUAL_MIN_IDLE_MS,
+    }),
+  );
+};
+
+const startVirtualPass = () => {
+  virtualItems = state.items;
+  virtualCursor = 0;
+  virtualPassPending = false;
+  virtualPassActive = true;
+  scheduleVirtualSlice();
+};
+
+const finishVirtualPass = () => {
+  virtualPassActive = false;
+  virtualItems = [];
+  if (virtualPassPending) startVirtualPass();
+};
+
+function runVirtualReconcileSlice(deadline: VirtualIdleDeadline) {
+  virtualIdleId = null;
   virtualRafId = 0;
-  // 平移中只挂载不卸载：销毁会让块在边界来回重建，回退视口又要重装
+  if (isCapturingExport) {
+    virtualPassActive = false;
+    return;
+  }
   const isPanMoving = isPanning.value || panRafId !== 0;
-  const tasks = collectVirtualTasks().filter((task) => !isPanMoving || task.action === 'mount');
-  if (!tasks.length) return;
-  const limit = isPanMoving ? VIRTUAL_TASKS_PER_PAN_FRAME : VIRTUAL_TASKS_PER_FRAME;
-  applyVirtualTasks(tasks.slice(0, limit));
-  if (tasks.length > limit) scheduleVirtualReconcile();
+  const focusedId = focusedUuid();
+  let scanned = 0;
+  while (
+    virtualCursor < virtualItems.length &&
+    scanned < VIRTUAL_SCAN_LIMIT &&
+    (deadline.didTimeout || deadline.timeRemaining() > VIRTUAL_MIN_IDLE_MS)
+  ) {
+    const item = virtualItems[virtualCursor++];
+    scanned += 1;
+    const task = virtualTaskOf(item, focusedId, isPanMoving);
+    if (!task || !applyVirtualTask(task, focusedId, isPanMoving)) continue;
+    scheduleVirtualSlice();
+    return;
+  }
+  if (virtualCursor < virtualItems.length) {
+    scheduleVirtualSlice();
+    return;
+  }
+  finishVirtualPass();
+}
+
+const reconcileVirtualBlocks = (
+  itemsToSeed: CanvasItem[] = state.items,
+  includeMounted = false,
+) => {
+  if (isCapturingExport) return;
+  seedVirtualPlaceholders(itemsToSeed, includeMounted);
+  startVirtualPass();
 };
 
 const scheduleVirtualReconcile = () => {
-  if (virtualRafId) return;
-  virtualRafId = requestAnimationFrame(runVirtualReconcileFrame);
+  if (isCapturingExport) return;
+  if (virtualPassActive) {
+    virtualPassPending = true;
+    return;
+  }
+  startVirtualPass();
 };
 // #endregion 编辑器虚拟化
 
@@ -4353,7 +4533,7 @@ const load = async (raw: string) => {
   // 旧文档的快照全部失效，且要在首次渲染前定好虚拟集（否则 N 块先建实例再逐个销毁）
   virtualSnapshots.value = {};
   virtualScrolls.clear();
-  reconcileVirtualBlocks();
+  reconcileVirtualBlocks(state.items, true);
   // 曲别针链接随文档持久化（watcher 会过滤失效链接）
   linkedPairs.value = new Set(
     Array.isArray(parsed.links) ? parsed.links.filter((k: unknown) => typeof k === 'string') : [],
@@ -4367,7 +4547,7 @@ const load = async (raw: string) => {
   await nextTick();
   autoArrange();
   // 排列改了 layout，所以要按落定后的位置再定一次虚拟集（首次渲染那次用的是文件里的旧坐标）
-  reconcileVirtualBlocks();
+  reconcileVirtualBlocks([]);
   state.items.forEach((item) => {
     const inst = componentRefs.value[item.uuid];
     if (inst?.applyConfig) inst.applyConfig(item.config);
@@ -4390,7 +4570,7 @@ const copySelection = (): ClipboardSnapshot | null => {
     blocks: selected.map((item) => ({
       uuid: item.uuid,
       component: item.component,
-      config: JSON.parse(JSON.stringify(item.config)),
+      config: JSON.parse(JSON.stringify(flushedConfigOf(item))),
       layout: { ...item.layout },
       arranged: item.arranged,
     })),
@@ -4504,21 +4684,53 @@ const copyPastedAssets = (
   });
 };
 
+// 行内组件的 uuid 就是组件数据目录名，复制块时必须换新并搬目录，否则两块共用一份资产
+const remapEmbedUuids = (value: unknown, uuidMap: Map<string, string>): void => {
+  if (Array.isArray(value)) {
+    value.forEach((entry) => remapEmbedUuids(entry, uuidMap));
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const node = value as { type?: unknown; attrs?: { uuid?: unknown } };
+  const attrs = node.attrs;
+  const uuid = attrs?.uuid;
+  if (
+    node.type === 'vueComponent' &&
+    attrs &&
+    typeof uuid === 'string' &&
+    isValidComponentUuid(uuid)
+  ) {
+    attrs.uuid = claimMappedUuid(uuid, uuidMap);
+  }
+  Object.values(node).forEach((entry) => remapEmbedUuids(entry, uuidMap));
+};
+
+const copyEmbedAssets = (uuidMap: Map<string, string>, source: ClipboardSource): void => {
+  uuidMap.forEach((target, origin) => {
+    void copyComponentFiles(origin, target, source).catch((cause: unknown) => {
+      if (isTauri()) void logError(`粘贴行内组件数据失败：${getErrorMessage(cause)}`);
+    });
+  });
+};
+
 const pasteBlocks = (entry: ClipboardEntry): void => {
   if (!isEditMode.value || !entry.blocks.length) return;
   const offset = resolvePasteOffset(entry.blocks, entry.source);
   const uuidMap = new Map<string, string>();
+  const embedUuidMap = new Map<string, string>();
   const created: string[] = [];
   entry.blocks.forEach((block) => {
     const uuid = generateBlockUuid();
     uuidMap.set(block.uuid, uuid);
     created.push(uuid);
     const item = buildPastedItem(block, uuid, offset);
+    remapEmbedUuids(item.config, embedUuidMap);
     state.items.push(item);
     bringToTop(uuid);
   });
   linkPastedPairs(entry.links, uuidMap);
   copyPastedAssets(entry.blocks, uuidMap, entry.source);
+  copyEmbedAssets(embedUuidMap, entry.source);
   state.selectedIds = new Set(created);
   recomputeMasks();
 };
@@ -4598,7 +4810,11 @@ onUnmounted(() => {
   containerObserver = null;
   hoverPointerQuery.removeEventListener('change', syncHoverPointer);
   if (geometryRafId) cancelAnimationFrame(geometryRafId);
+  if (virtualIdleId !== null && typeof window.cancelIdleCallback === 'function')
+    window.cancelIdleCallback(virtualIdleId);
+  virtualIdleId = null;
   if (virtualRafId) cancelAnimationFrame(virtualRafId);
+  virtualPassActive = false;
   if (panRafId) cancelAnimationFrame(panRafId);
   canvasContainerRef.value?.removeEventListener('mousedown', handleCanvasMouseDownCapture, true);
   window.removeEventListener('mousedown', onGlobalMouseDownCapture, true);
@@ -4710,6 +4926,7 @@ async function buildExportSnapshot(): Promise<ExportCanvasSnapshot> {
     isCapturingExport = false;
     virtualSnapshots.value = previousSnapshots;
     isEditMode.value = wasEditMode;
+    reconcileVirtualBlocks();
   }
 }
 // #endregion 导出快照

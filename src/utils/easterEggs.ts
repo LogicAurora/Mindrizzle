@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { onBeforeUnmount, ref } from 'vue';
 
 export const SECRET_KNOCK_TARGET = 7;

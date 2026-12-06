@@ -1,4 +1,6 @@
 use anyhow::{Context, Result};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use chrono::Local;
 use log::info;
 use quick_xml::de::from_str;
@@ -38,6 +40,7 @@ const PROGRESS_PARSE_BODY: u32 = 85;
 const PROGRESS_RETURN_BODY: u32 = 90;
 const PROGRESS_COMPLETE: u32 = 100;
 const DEBUG_PROGRESS_DELAY: Duration = Duration::from_millis(180);
+const SCREENSHOT_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 // .mdrf 是整包重写，并发保存会让后写者覆盖前者的块数据，所以写入串行化
 static FILE_WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -107,6 +110,21 @@ pub(crate) struct GetNoteBodyRequest {
 pub(crate) struct SetNoteBodyRequest {
     location: NoteFileLocation,
     content: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CommitScreenshotRequest {
+    location: NoteFileLocation,
+    bytes_base64: String,
+    alt: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "outcome")]
+pub(crate) enum CommitScreenshotOutcome {
+    Inserted { block_uuid: String },
+    BlockedByEditor,
 }
 
 #[derive(Deserialize)]
@@ -185,6 +203,49 @@ tauri_cmd! {
         flush_note_cache(&location.archive, &cache, compressed).context("保存笔记文件")?;
         info!("保存笔记正文成功：{}", location.note_name);
         Ok(())
+    }
+
+    pub fn commit_screenshot(request: CommitScreenshotRequest) -> anyhow::Result<CommitScreenshotOutcome> {
+        let _guard = lock_file_write();
+        let location = resolve_note_archive(&request.location).context("校验笔记文件位置")?;
+        require_archive_file(&location)?;
+        if crate::open_note_registry::is_note_open(&location.archive) {
+            return Ok(CommitScreenshotOutcome::BlockedByEditor);
+        }
+
+        let bytes = STANDARD
+            .decode(request.bytes_base64.as_bytes())
+            .context("解码截图数据")?;
+        if bytes.is_empty() || bytes.len() > SCREENSHOT_MAX_BYTES {
+            anyhow::bail!("截图为空或超过 64 MiB 上限");
+        }
+        if image::guess_format(&bytes).context("识别截图格式")? != image::ImageFormat::Png {
+            anyhow::bail!("截图必须是 PNG 格式");
+        }
+        let decoded = image::load_from_memory(&bytes).context("解码截图")?;
+        let (width, height) = (decoded.width(), decoded.height());
+        let compressed = is_mdrf_compressed(&location.archive).context("检测笔记压缩格式")?;
+        let (cache, _) = open_note_cache(&location.archive, compressed)?;
+        let body_bytes = cache.read_file("body.json").context("读取笔记正文缓存")?;
+        let body_xml = String::from_utf8(body_bytes).context("转换笔记正文编码")?;
+        let mut body = deserialize_mdr_file_body_xml(&body_xml).context("解码笔记正文")?;
+        let block_uuid = uuid::Uuid::new_v4().to_string();
+        body.content = crate::note_append::append_screenshot(
+            &body.content,
+            &block_uuid,
+            width,
+            height,
+            &request.alt,
+        )?;
+
+        let asset_dir = cache.path().join("ComponentsData").join(&block_uuid);
+        std::fs::create_dir_all(&asset_dir).context("创建截图组件目录")?;
+        std::fs::write(asset_dir.join("image.png"), bytes).context("写入截图资产")?;
+        let body_xml = serialize_mdr_file_body_xml(body).context("编码笔记正文")?;
+        cache.write_file("body.json", body_xml.as_bytes()).context("写入笔记正文缓存")?;
+        flush_note_cache(&location.archive, &cache, compressed).context("保存笔记文件")?;
+        info!("截图冷插入成功：{} ({block_uuid})", location.note_name);
+        Ok(CommitScreenshotOutcome::Inserted { block_uuid })
     }
 
     pub fn set_mdr_file_meta(request: SetNoteMetaRequest) -> anyhow::Result<()> {

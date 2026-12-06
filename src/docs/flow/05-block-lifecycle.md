@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-30 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 05 块生命周期
 
@@ -41,29 +41,29 @@ flowchart TD
 
 > 以下情况永不虚拟化：选中 / 拖拽中 / resize 中 / popup 打开 / 富文本落点目标。
 
-## 图 5.3 虚拟化任务收集与分批执行
+## 图 5.3 虚拟化任务扫描与空闲分片
 
 ```mermaid
 flowchart TD
-  A["collectVirtualTasks()"] --> B["focusedUuid()"]
-  B --> C["遍历 state.items（只做坐标换算）"]
-  C --> D{"等于 focused / isBlockPinned?"}
-  D -->|是| E["保持 active"]
-  D -->|否| F{"isBlockNearViewport(item, 是否已挂载)?"}
-  F -->|是| G{"已挂载？"}
-  G -->|否| H["任务 mount"]
-  G -->|是| E
-  F -->|否| I{"已挂载？"}
-  I -->|是| J["任务 release"]
-  I -->|否| E
-  H --> K["runVirtualReconcileFrame<br/>每帧执行有限个任务"]
-  J --> K
-  K --> L["applyVirtualTasks 写 virtualSnapshots"]
-  L --> M["restoreScrollsSoon(touchedIds)"]
-  M --> N["nextTick + rAF 双补帧"]
+  A["reconcileVirtualBlocks"] --> B["seedVirtualPlaceholders<br/>首次渲染前标记未实例化的远端块"]
+  B --> C["startVirtualPass<br/>保存 items + cursor"]
+  C --> D["requestIdleCallback<br/>超时 80ms；不支持时回退 rAF"]
+  D --> E["runVirtualReconcileSlice<br/>空闲预算或最多扫描 48 项"]
+  E --> F{"需要 mount / release？"}
+  F -->|否| G{"扫描完成？"}
+  G -->|否| D
+  G -->|是| H{"期间收到新调度？"}
+  H -->|是| C
+  H -->|否| Z["结束"]
+  F -->|是| I["按当前视口与固定状态复核"]
+  I --> J["每个分片最多执行一个换手"]
+  J --> K["更新 virtualSnapshots"]
+  K --> L["restoreScrollsSoon"]
+  L --> D
 ```
 
-> 判定与换手拆成两步：`collectVirtualTasks` 只产出任务表，`runVirtualReconcileFrame` 每帧只执行有限个（静止时 2 个，平移中 1 个且只挂载、不销毁），避免一次重建多个 ProseMirror 实例卡住平移。挂载与销毁用两条边距：进入视口 ±400px 即挂载，退到 ±900px 外才销毁，平移在边界抖动时不会反复换手。`state.items` 增删时仍走同步全量 `reconcileVirtualBlocks()`，赶在首次渲染前定好虚拟集。
+> 新增远端块在首次渲染前只做轻量占位；视口扫描与实例换手分到 idle slice，每片最多处理一个块，避免连续实例化挤占主线程。浏览器不支持 `requestIdleCallback` 时用 rAF 分片；平移中只挂载、不销毁。进入视口 ±400px 即挂载，退到 ±900px 外才销毁。
+> Vue 组件与 DOM 仍必须在主线程实例化；这里通过主动让出主线程降低单次阻塞，不是 Worker 后台挂载。
 
 ## 图 5.4 virtualizeBlock 内部
 
@@ -84,6 +84,7 @@ flowchart TD
 - 无论哪条路线，快照都仍过一遍 `sanitizeSnapshot`，并保留 `.inner-component` 类的交接约束。
 
 > 顺序很重要：**先 saveConfig → 再记录滚动 → 最后克隆 HTML**。实例一去，doc 与 DOM 都取不到。
+> 虚拟化后的占位实例没有可信状态，代码块等也可能只剩快照或占位内容，所以 `syncComponentData` 统一跳过所有虚拟化块，避免默认状态覆盖已落库的 config。富文本未挂载时还会让 `saveConfig` 返回 `undefined`。
 
 ## 图 5.5 自动高度与光标跟随（组件内实现）
 

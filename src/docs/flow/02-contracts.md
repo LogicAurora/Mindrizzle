@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-29 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 02 跨组件契约
 
@@ -72,7 +72,8 @@ flowchart LR
 - 插入命令 `insertVueComponent(At)(pos, name, props, uuid?)`：从画布块拖入时传源块 uuid，数据目录可直接复用；
   插入后光标落在节点后的文本块（没有就补一个空段落），**不建立 NodeSelection**，否则下一次输入会把组件整块替换掉。
 - 粘贴/复制走节点 spec 的 `toDOM` / `parseDOM`：`data-uuid` 需过 `isValidComponentUuid`，`data-props` 解析失败退回空对象，
-  宽度高度非法值退回默认值。
+  宽度高度非法值退回默认值。编辑器内 Ctrl+C/V 由 `embedPasteRule` 在 `transformPasted` 阶段换新 uuid 并复制数据目录（拖拽搬家除外）；
+  画布复制块时由 `remapEmbedUuids` 做同样处理。
 - 拖出成块（`Mindrizzle:extract-component`）携带 `detail.uuid`，画布直接沿用该 uuid 新建块，组件数据目录无需搬迁；
   仅当 uuid 已被占用（节点被复制过）时才新起 uuid 并 `copyComponentFiles` 复制目录。
 

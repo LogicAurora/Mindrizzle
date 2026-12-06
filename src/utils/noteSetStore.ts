@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { ref } from 'vue';
 import { isTauri } from '@tauri-apps/api/core';
 import { info } from '@tauri-apps/plugin-log';

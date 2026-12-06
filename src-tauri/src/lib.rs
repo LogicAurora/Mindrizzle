@@ -1,3 +1,4 @@
+mod capture;
 mod mdr_component_data;
 pub mod mdr_file_cache;
 mod mdr_file_dir;
@@ -5,6 +6,8 @@ mod mdr_file_op;
 mod mdr_file_struct;
 pub mod mdr_file_tar;
 mod mdrf_open;
+mod note_append;
+mod open_note_registry;
 mod settings_store;
 mod system_theme;
 mod utils;
@@ -81,8 +84,11 @@ tauri_cmd! {
     }
 }
 
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
+
+const MAIN_WINDOW_LABEL: &str = "main";
+const MAIN_CLOSE_REQUESTED_EVENT: &str = "main-close-requested";
 
 // 通道清单放 main 的 channel/ 下：固定 tag 的锚点 release 会一直占着 tag 与 release 列表
 const CHANNEL_MANIFEST_ROOT: &str =
@@ -99,6 +105,61 @@ fn endpoint_for(channel: &str) -> String {
 // 内置更新靠打包器写入的 bundle 类型挑安装器：deb/rpm/AppImage 都被 tauri bundler 打过标记，pacman 包是裸二进制，标记为空
 fn can_self_update() -> bool {
     !tauri::is_dev() && tauri::utils::platform::bundle_type().is_some()
+}
+
+fn create_capture_windows(app: &mut tauri::App) -> tauri::Result<()> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+    const FLOAT_WINDOW_SIZE: f64 = 52.0;
+    const FLOAT_WINDOW_EDGE_MARGIN: f64 = 12.0;
+
+    let float = WebviewWindowBuilder::new(app, "float", WebviewUrl::App("float.html".into()))
+        .title("Mindrizzle Capture")
+        .inner_size(FLOAT_WINDOW_SIZE, FLOAT_WINDOW_SIZE)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    if let Ok(monitors) = xcap::Monitor::all()
+        && let Some(monitor) = monitors
+            .iter()
+            .find(|monitor| monitor.is_primary().unwrap_or(false))
+    {
+        let scale_factor = f64::from(monitor.scale_factor().unwrap_or(1.0));
+        let inset = ((FLOAT_WINDOW_SIZE + FLOAT_WINDOW_EDGE_MARGIN) * scale_factor).round() as i32;
+        let x = monitor.x().unwrap_or(0) + monitor.width().unwrap_or(0) as i32 - inset;
+        let y = monitor.y().unwrap_or(0) + monitor.height().unwrap_or(0) as i32 - inset;
+        let _ = float.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+            x, y,
+        )));
+    }
+    WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("capture.html".into()))
+        .title("截图速记")
+        .fullscreen(true)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()?;
+    Ok(())
+}
+
+fn handle_main_close_request(app: &tauri::AppHandle, event: &tauri::RunEvent) {
+    if let tauri::RunEvent::WindowEvent { label, event, .. } = event
+        && label == MAIN_WINDOW_LABEL
+        && let tauri::WindowEvent::CloseRequested { api, .. } = event
+    {
+        api.prevent_close();
+        if let Err(error) = app.emit(MAIN_CLOSE_REQUESTED_EVENT, ()) {
+            log::error!("通知主窗口关闭选项失败：{error}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -226,6 +287,12 @@ pub fn run() {
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
             app.handle().plugin(tauri_plugin_process::init())?;
+            create_capture_windows(app)?;
+            app.manage(capture::PendingCaptureFrame::default());
+            if let Err(error) = capture::register_shortcut(app.handle(), "Alt+Shift+S") {
+                log::warn!("全局快捷键不可用：{error}");
+                let _ = app.handle().emit("capture-shortcut-unavailable", error);
+            }
             // 首次启动的关联文件不会走单实例回调，必须自己读命令行
             mdrf_open::handle_launch_args(app.handle());
             Ok(())
@@ -245,6 +312,8 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             fetch_file_list,
             is_file_name_valid,
@@ -256,6 +325,13 @@ pub fn run() {
             mdr_file_op::get_mdr_file_meta,
             mdr_file_op::get_mdr_file_body,
             mdr_file_op::set_mdr_file_body,
+            mdr_file_op::commit_screenshot,
+            capture::start_screenshot_session,
+            capture::take_pending_capture_frame,
+            capture::finish_screenshot_session,
+            capture::notify_screenshot_inserted,
+            capture::set_screenshot_shortcut,
+            open_note_registry::report_open_note,
             mdr_file_op::set_mdr_file_meta,
             mdr_file_op::create_mdr_file,
             mdr_file_op::move_mdr_file,
@@ -276,5 +352,8 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| mdrf_open::handle_run_event(app, &event));
+        .run(|app, event| {
+            handle_main_close_request(app, &event);
+            mdrf_open::handle_run_event(app, &event);
+        });
 }

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Mindrizzle
 Comment=Catch your mind drizzle.
-Comment[zh_CN]=把笔记放上无限画布
+Comment[zh_CN]=把想法放上无限画布
 Exec=mindrizzle %F
 Icon=mindrizzle
 Terminal=false

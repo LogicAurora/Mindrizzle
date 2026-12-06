@@ -37,8 +37,8 @@ export function getVisibleBlockRect(el: HTMLElement | null): DOMRect | null {
   if (!el?.isConnected) return null;
   const rect = el.getBoundingClientRect();
   if (rect.width > 0 || rect.height > 0) return rect;
-  for (const child of Array.from(el.children)) {
-    const childRect = getVisibleBlockRect(child as HTMLElement);
+  for (let index = 0; index < el.children.length; index += 1) {
+    const childRect = getVisibleBlockRect(el.children[index] as HTMLElement);
     if (childRect) return childRect;
   }
   return null;
@@ -55,17 +55,30 @@ export function getCanvasViewportRect(view: any): DOMRect {
   );
 }
 
-export function getClipRect(view: any): DOMRect {
-  const containerRect = getCanvasViewportRect(view);
+export interface CanvasViewportGeometry {
+  viewport: DOMRect;
+  clip: DOMRect;
+}
+
+function clipRectInViewport(view: any, viewport: DOMRect): DOMRect {
   const scroll = getScrollEl(view);
-  if (!scroll) return containerRect;
+  if (!scroll) return viewport;
   // 滚动容器在 .canvas 的 zoom 空间内（BCR 是布局坐标）、容器在 zoom 外（视觉坐标），所以先把滚动矩形折到视觉空间再求交
   const scrollRect = scroll.getBoundingClientRect();
-  const left = Math.max(containerRect.left, layoutToViewportX(scroll, scrollRect.left));
-  const top = Math.max(containerRect.top, layoutToViewportY(scroll, scrollRect.top));
-  const right = Math.min(containerRect.right, layoutToViewportX(scroll, scrollRect.right));
-  const bottom = Math.min(containerRect.bottom, layoutToViewportY(scroll, scrollRect.bottom));
+  const left = Math.max(viewport.left, layoutToViewportX(scroll, scrollRect.left));
+  const top = Math.max(viewport.top, layoutToViewportY(scroll, scrollRect.top));
+  const right = Math.min(viewport.right, layoutToViewportX(scroll, scrollRect.right));
+  const bottom = Math.min(viewport.bottom, layoutToViewportY(scroll, scrollRect.bottom));
   return new DOMRect(left, top, Math.max(right - left, 0), Math.max(bottom - top, 0));
+}
+
+export function getCanvasViewportGeometry(view: any): CanvasViewportGeometry {
+  const viewport = getCanvasViewportRect(view);
+  return { viewport, clip: clipRectInViewport(view, viewport) };
+}
+
+export function getClipRect(view: any): DOMRect {
+  return clipRectInViewport(view, getCanvasViewportRect(view));
 }
 
 export function getClipTop(view: any): number {
@@ -76,10 +89,14 @@ export function getClipBottom(view: any): number {
   return getClipRect(view).bottom;
 }
 
-export function getVisibleBlockRectInViewport(view: any, el: HTMLElement | null): DOMRect | null {
+export function getVisibleBlockRectInViewport(
+  view: any,
+  el: HTMLElement | null,
+  clipRect?: DOMRect,
+): DOMRect | null {
   const rect = getVisibleBlockRect(el);
   if (!rect) return null;
-  const clip = getClipRect(view);
+  const clip = clipRect ?? getClipRect(view);
   const left = Math.max(layoutToViewportX(view, rect.left), clip.left);
   const top = Math.max(layoutToViewportY(view, rect.top), clip.top);
   const right = Math.min(layoutToViewportX(view, rect.right), clip.right);

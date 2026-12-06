@@ -3,9 +3,8 @@ import type { Editor } from '@prosekit/core';
 import {
   getBlockEl,
   getBlockRect,
-  getCanvasViewportRect,
+  getCanvasViewportGeometry,
   getCanvasZoom,
-  getClipRect,
   getScrollEl,
   getVisibleBlockRectInViewport,
   findPositionerEl,
@@ -340,11 +339,14 @@ export function useHoverState(
     if (!hoveredBlock.value) return fallback;
 
     const view = getView(editor);
+    if (!view) return fallback;
     const pos = hoveredBlock.value.pos;
-    const row = getVisibleBlockRectInViewport(view, getBlockEl(view, pos));
-    if (!view || !row) return fallback;
-    const clip = getClipRect(view);
-    const popupBounds = getCanvasViewportRect(view);
+    const element = getBlockEl(view, pos);
+    if (!element) return fallback;
+    const geometry = getCanvasViewportGeometry(view);
+    const row = getVisibleBlockRectInViewport(view, element, geometry.clip);
+    if (!row) return fallback;
+    const { clip, viewport: popupBounds } = geometry;
     const needX = layoutToViewportSize(view, getPopupWidth(view)) + POPUP_GAP;
     const needY = layoutToViewportSize(view, getPopupHeight(view)) + POPUP_GAP;
     const spaces: PlacementSpaces = {

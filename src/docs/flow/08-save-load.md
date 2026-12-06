@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-22 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 08 序列化与加载
 
@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-  A["save()"] --> B["syncComponentData 拉取各组件 saveConfig"]
+  A["save()"] --> B["syncComponentData 拉取各组件 saveConfig（跳过虚拟化块）"]
   B --> C["计算块群包围盒中心 cx, cy"]
   C --> D["toSaveRect 相对 origin + pan - 中心"]
   D --> E["序列化 items（单一 layout）"]
@@ -139,7 +139,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["copySelection()"] --> B["选中块快照 + 选中集内的 links"]
+  A["copySelection()"] --> B["flushConfig 拉实时内容<br/>选中块快照 + 选中集内的 links"]
   B --> C["pushClipboardEntry 补 source/createdAt"]
   C --> D["localStorage 持久化，最多 20 条"]
   D --> E["pasteBlocks(entry)"]
@@ -148,13 +148,17 @@ flowchart TD
   F -->|否| H["落到当前视口中心"]
   G --> I["新 uuid 建块"]
   H --> I
-  I --> J["copyComponentFiles 按 source 搬资产"]
+  I --> I1["行内组件节点换新 uuid"]
+  I1 --> J["copyComponentFiles 按 source 搬块与行内组件资产"]
   J --> K["links 映射到新 uuid"]
   K --> L["选中新块 + recomputeMasks"]
 ```
 
 - 剪贴板是应用级共享数据（`src/utils/blockClipboard.ts`），跨便签保留历史；内容相同的复制只刷新时间并提到最前。
 - 块只看 `config` / `layout` / `arranged`，不依赖原块实例；粘贴后原块再改不会影响已复制内容。
+- 复制前先走 `flushedConfigOf`（`flushConfig() ?? saveConfig()`），否则仍在编辑的富文本块会复制到上次保存时的旧正文。
+- 富文本里的行内组件（`vueComponent` 节点的 `attrs.uuid`）在粘贴时统一换新 uuid，并按来源笔记把组件数据目录复制到新 uuid；同一次粘贴内重复引用的同一 uuid 共用一个新目录。
+- 编辑器内 Ctrl+C/V 由 `embedPasteRule`（`transformPasted`）处理：复制/剪切时 `embedCopySourcePlugin` 按 uuid 记下来源笔记，粘贴时从来源笔记搬到新 uuid，跨笔记也能取到资产；编辑器内拖拽移动沿用原 uuid，不复制目录。
 - 资产文件按 `NoteFileLocation` 定位：`ComponentDataStore` 支持显式传入来源笔记，`copyComponentFiles` 从源笔记读、写入当前笔记。
 
 ## 兼容规则速查

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isTauri } from '@tauri-apps/api/core';
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import packageInfo from '../../package.json';
@@ -10,6 +10,7 @@ import { readUpdateChannel, saveUpdateChannel, type UpdateChannel } from '../lib
 import { clearClipboardEntries } from '../utils/blockClipboard';
 import { formatBytes } from '../utils/formatBytes';
 import { getErrorMessage } from '../utils/getErrorMessage';
+import { openFirstRunSetup, resetFirstRunSetup } from '../utils/firstRunSetup';
 import { clearHomeRecords } from '../utils/homeActivity';
 import {
   invalidateNoteSetEntries,
@@ -18,6 +19,7 @@ import {
 } from '../utils/noteSetStore';
 import { isDebugLoadingEnabled } from '../utils/routeTransition';
 import { removeSetting } from '../utils/settingsStore';
+import { mdiCrop, mdiCameraOutline } from '@mdi/js';
 
 const MAX_TEST_NOTE_COUNT = 500;
 const DEFAULT_TEST_NOTE_COUNT = 200;
@@ -42,6 +44,12 @@ const SAMPLE_NOTES = `### ✨ 新功能
 const router = useRouter();
 const path = ref('');
 const isCleared = ref(false);
+const isCapturePreviewOpen = ref(false);
+const isFloatPreviewOpen = ref(false);
+const isFloatMenuPreviewOpen = ref(false);
+const capturePreviewFrame = ref<HTMLIFrameElement>();
+const floatPreviewFrame = ref<HTMLIFrameElement>();
+const floatMenuPreviewFrame = ref<HTMLIFrameElement>();
 
 const isWebEnv = !isTauri();
 const appVersion = packageInfo.version;
@@ -60,7 +68,39 @@ const isManifestBusy = ref(false);
 const updateHint = ref('');
 const isWipeDialogOpen = ref(false);
 
-onMounted(measureStorage);
+onMounted(() => {
+  void measureStorage();
+  window.addEventListener('message', handlePreviewMessage);
+});
+
+onUnmounted(() => window.removeEventListener('message', handlePreviewMessage));
+
+function handlePreviewMessage(event: MessageEvent<unknown>) {
+  if (
+    event.origin !== window.location.origin ||
+    typeof event.data !== 'object' ||
+    event.data === null ||
+    !('type' in event.data)
+  )
+    return;
+  if (
+    event.source === capturePreviewFrame.value?.contentWindow &&
+    event.data.type === 'capture-preview-close'
+  )
+    isCapturePreviewOpen.value = false;
+  if (
+    event.source === floatPreviewFrame.value?.contentWindow &&
+    event.data.type === 'float-preview-menu'
+  )
+    isFloatMenuPreviewOpen.value = true;
+  if (
+    event.source === floatMenuPreviewFrame.value?.contentWindow &&
+    event.data.type === 'float-menu-preview-capture'
+  ) {
+    isFloatMenuPreviewOpen.value = false;
+    isCapturePreviewOpen.value = true;
+  }
+}
 
 async function measureStorage() {
   if (!navigator.storage?.estimate) return;
@@ -139,7 +179,12 @@ async function wipeWebData() {
 
 async function resetTours() {
   await Promise.all(TOUR_SETTING_KEYS.map((key) => removeSetting(key)));
+  await resetFirstRunSetup();
   storeHint.value = '已重置新手引导';
+}
+
+function previewFirstRunSetup() {
+  openFirstRunSetup();
 }
 
 function clearClipboard() {
@@ -210,6 +255,32 @@ async function measureNoteSetLoad(force: boolean) {
           </v-row>
         </v-expansion-panel-text>
       </v-expansion-panel>
+      <v-expansion-panel v-if="isWebEnv">
+        <v-expansion-panel-title>截图与悬浮窗预览</v-expansion-panel-title>
+        <v-expansion-panel-text>
+          <v-row class="align-center">
+            <v-col cols="12" sm="6">
+              <v-btn block :prepend-icon="mdiCrop" @click="isCapturePreviewOpen = true">
+                预览截图界面
+              </v-btn>
+            </v-col>
+            <v-col cols="12" sm="6">
+              <v-btn
+                block
+                variant="tonal"
+                :prepend-icon="mdiCameraOutline"
+                @click="isFloatPreviewOpen = true"
+              >
+                预览悬浮球与菜单
+              </v-btn>
+            </v-col>
+            <v-col cols="12" class="text-caption text-medium-emphasis">
+              直接加载 capture.html、float.html 与
+              float-menu.html；截图画面使用合成帧，不会访问桌面或写入笔记。
+            </v-col>
+          </v-row>
+        </v-expansion-panel-text>
+      </v-expansion-panel>
       <v-expansion-panel>
         <v-expansion-panel-title>更新</v-expansion-panel-title>
         <v-expansion-panel-text>
@@ -265,6 +336,9 @@ async function measureNoteSetLoad(force: boolean) {
           <v-row class="align-center">
             <v-col cols="auto">
               <v-btn variant="text" @click="resetTours">重置新手引导</v-btn>
+            </v-col>
+            <v-col cols="auto">
+              <v-btn variant="text" @click="previewFirstRunSetup">预览初始设置弹窗</v-btn>
             </v-col>
             <v-col cols="auto">
               <v-btn variant="text" @click="clearClipboard">清空画布剪贴板</v-btn>
@@ -347,6 +421,46 @@ async function measureNoteSetLoad(force: boolean) {
         </v-expansion-panel-text>
       </v-expansion-panel>
     </v-expansion-panels>
+    <v-dialog v-model="isCapturePreviewOpen" fullscreen :scrim="false">
+      <v-card class="debug-preview-frame" color="surface" rounded="0">
+        <iframe
+          v-if="isCapturePreviewOpen"
+          ref="capturePreviewFrame"
+          class="debug-preview-frame__capture"
+          src="/capture.html?preview=1"
+          title="截图窗口预览"
+        />
+      </v-card>
+    </v-dialog>
+    <v-dialog v-model="isFloatPreviewOpen" max-width="480">
+      <v-card>
+        <v-card-title>悬浮球与菜单预览</v-card-title>
+        <v-card-text class="debug-float-frame-wrap">
+          <iframe
+            v-if="isFloatPreviewOpen"
+            ref="floatPreviewFrame"
+            class="debug-preview-frame__float"
+            src="/float.html?preview=1"
+            title="悬浮球窗口预览"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="isFloatPreviewOpen = false">关闭</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+    <v-dialog v-model="isFloatMenuPreviewOpen" max-width="280">
+      <v-card class="debug-menu-preview" color="surface" rounded="sm">
+        <iframe
+          v-if="isFloatMenuPreviewOpen"
+          ref="floatMenuPreviewFrame"
+          class="debug-menu-preview__frame"
+          src="/float-menu.html?preview=1"
+          title="屏幕中央的悬浮菜单预览"
+        />
+      </v-card>
+    </v-dialog>
     <v-snackbar v-model="isCleared" timeout="1500">已清除网页端笔记存档</v-snackbar>
     <v-dialog v-model="isWipeDialogOpen" max-width="420">
       <v-card>
@@ -363,3 +477,44 @@ async function measureNoteSetLoad(force: boolean) {
     </v-dialog>
   </v-container>
 </template>
+
+<style scoped>
+.debug-preview-frame {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.debug-preview-frame__capture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.debug-float-frame-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0 16px 16px;
+}
+
+.debug-preview-frame__float {
+  display: block;
+  width: 304px;
+  height: 360px;
+  border: 0;
+  background: transparent;
+}
+
+.debug-menu-preview {
+  overflow: hidden;
+}
+
+.debug-menu-preview__frame {
+  display: block;
+  width: 280px;
+  height: 320px;
+  border: 0;
+  background: transparent;
+}
+</style>
