@@ -225,6 +225,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  triggerRef,
   nextTick,
   onMounted,
   onUnmounted,
@@ -3908,7 +3909,9 @@ const refreshLayout = () => {
 // 块删除后其曲别针链接失效，随 items 变化自动清理
 watch(
   () => state.items.map((it) => it.uuid),
-  (ids) => {
+  (ids, previousIds) => {
+    const previousIdSet = new Set(previousIds);
+    const addedItems = state.items.filter((item) => !previousIdSet.has(item.uuid));
     const idSet = new Set(ids);
     linkedPairs.value = new Set(
       Array.from(linkedPairs.value).filter((k) => k.split('|').every((id) => idSet.has(id))),
@@ -3917,8 +3920,7 @@ watch(
     Array.from(virtualScrolls.keys()).forEach((id) => {
       if (!idSet.has(id)) virtualScrolls.delete(id);
     });
-    // 必须赶在首次渲染前定好虚拟集，否则远离视口的新块会先建实例再被销毁
-    reconcileVirtualBlocks();
+    reconcileVirtualBlocks(addedItems);
   },
 );
 
@@ -4149,10 +4151,9 @@ const onExtractComponent = (event: Event) => {
 const VIRTUAL_MARGIN = 400;
 // 已挂载的块要退得更远才销毁，否则平移在边界抖动时会反复重建 ProseMirror 实例
 const VIRTUAL_RELEASE_MARGIN = 900;
-// 每帧只换手少量块：重建实例与克隆整棵 DOM 都很重，一次做完会卡住平移
-const VIRTUAL_TASKS_PER_FRAME = 2;
-// 平移中每帧只挂载一个块，实例初始化再贵也只吃掉一帧的一部分
-const VIRTUAL_TASKS_PER_PAN_FRAME = 1;
+const VIRTUAL_IDLE_TIMEOUT_MS = 80;
+const VIRTUAL_SCAN_LIMIT = 48;
+const VIRTUAL_MIN_IDLE_MS = 1;
 
 // 快照表既是"已虚拟化"的标记也是占位内容：从未渲染过的块存空串，回视口时按 config 重建
 const virtualSnapshots = shallowRef<Record<string, string>>({});
@@ -4287,63 +4288,151 @@ interface VirtualTask {
   action: VirtualAction;
 }
 
-const collectVirtualTasks = (): VirtualTask[] => {
-  const focused = focusedUuid();
-  const tasks: VirtualTask[] = [];
-  state.items.forEach((item) => {
-    const isMounted = !isVirtualized(item.uuid);
-    if (focused === item.uuid || isBlockPinned(item) || isBlockNearViewport(item, isMounted)) {
-      if (!isMounted) tasks.push({ id: item.uuid, item, action: 'mount' });
-      return;
-    }
-    if (isMounted) tasks.push({ id: item.uuid, item, action: 'release' });
-  });
-  return tasks;
+const virtualTaskOf = (
+  item: CanvasItem,
+  focusedId: string | null,
+  isPanMoving: boolean,
+): VirtualTask | null => {
+  const isMounted = !isVirtualized(item.uuid);
+  const isRequired =
+    focusedId === item.uuid || isBlockPinned(item) || isBlockNearViewport(item, isMounted);
+  if (isRequired) return isMounted ? null : { id: item.uuid, item, action: 'mount' };
+  if (isMounted && !isPanMoving) return { id: item.uuid, item, action: 'release' };
+  return null;
 };
 
-const applyVirtualTasks = (tasks: VirtualTask[]) => {
-  const nextSnapshots = { ...virtualSnapshots.value };
-  const touchedIds: string[] = [];
-  tasks.forEach(({ id, item, action }) => {
-    const isMounted = nextSnapshots[id] === undefined;
-    if (action === 'mount') {
-      if (!isMounted) return;
-      delete nextSnapshots[id];
-    } else {
-      // 收集后块可能已回到近区，别再销毁一次
-      if (!isMounted || isBlockNearViewport(item, true)) return;
-      nextSnapshots[id] = virtualizeBlock(item);
-    }
-    touchedIds.push(id);
-  });
-  if (!touchedIds.length) return;
-  virtualSnapshots.value = nextSnapshots;
-  // 换手两边的 DOM 都是新渲染的，所以都要把块内滚动还原
-  restoreScrollsSoon(touchedIds);
+const applyVirtualTask = (
+  task: VirtualTask,
+  focusedId: string | null,
+  isPanMoving: boolean,
+): boolean => {
+  const isMounted = !isVirtualized(task.id);
+  if (task.action === 'mount') {
+    if (
+      isMounted ||
+      (focusedId !== task.id && !isBlockPinned(task.item) && !isBlockNearViewport(task.item, false))
+    )
+      return false;
+    delete virtualSnapshots.value[task.id];
+  } else {
+    if (
+      !isMounted ||
+      isPanMoving ||
+      focusedId === task.id ||
+      isBlockPinned(task.item) ||
+      isBlockNearViewport(task.item, true)
+    )
+      return false;
+    virtualSnapshots.value[task.id] = virtualizeBlock(task.item);
+  }
+  triggerRef(virtualSnapshots);
+  restoreScrollsSoon([task.id]);
+  return true;
 };
 
-// 加载文档要赶在首次渲染前定好虚拟集，这里同步全量执行
-const reconcileVirtualBlocks = () => {
-  if (isCapturingExport) return;
-  applyVirtualTasks(collectVirtualTasks());
+const seedVirtualPlaceholders = (items: CanvasItem[], includeMounted: boolean) => {
+  let changed = false;
+  for (const item of items) {
+    if (
+      isVirtualized(item.uuid) ||
+      (!includeMounted && componentRefs.value[item.uuid]) ||
+      isBlockPinned(item) ||
+      isBlockNearViewport(item, false)
+    )
+      continue;
+    virtualSnapshots.value[item.uuid] = '';
+    changed = true;
+  }
+  if (changed) triggerRef(virtualSnapshots);
 };
 
+interface VirtualIdleDeadline {
+  didTimeout: boolean;
+  timeRemaining: () => number;
+}
+
+let virtualItems: CanvasItem[] = [];
+let virtualCursor = 0;
+let virtualPassActive = false;
+let virtualPassPending = false;
+let virtualIdleId: number | null = null;
 let virtualRafId = 0;
 
-const runVirtualReconcileFrame = () => {
+const scheduleVirtualSlice = () => {
+  if (virtualIdleId !== null || virtualRafId) return;
+  if (typeof window.requestIdleCallback === 'function') {
+    virtualIdleId = window.requestIdleCallback(runVirtualReconcileSlice, {
+      timeout: VIRTUAL_IDLE_TIMEOUT_MS,
+    });
+    return;
+  }
+  virtualRafId = requestAnimationFrame(() =>
+    runVirtualReconcileSlice({
+      didTimeout: true,
+      timeRemaining: () => VIRTUAL_MIN_IDLE_MS,
+    }),
+  );
+};
+
+const startVirtualPass = () => {
+  virtualItems = state.items;
+  virtualCursor = 0;
+  virtualPassPending = false;
+  virtualPassActive = true;
+  scheduleVirtualSlice();
+};
+
+const finishVirtualPass = () => {
+  virtualPassActive = false;
+  virtualItems = [];
+  if (virtualPassPending) startVirtualPass();
+};
+
+function runVirtualReconcileSlice(deadline: VirtualIdleDeadline) {
+  virtualIdleId = null;
   virtualRafId = 0;
-  // 平移中只挂载不卸载：销毁会让块在边界来回重建，回退视口又要重装
+  if (isCapturingExport) {
+    virtualPassActive = false;
+    return;
+  }
   const isPanMoving = isPanning.value || panRafId !== 0;
-  const tasks = collectVirtualTasks().filter((task) => !isPanMoving || task.action === 'mount');
-  if (!tasks.length) return;
-  const limit = isPanMoving ? VIRTUAL_TASKS_PER_PAN_FRAME : VIRTUAL_TASKS_PER_FRAME;
-  applyVirtualTasks(tasks.slice(0, limit));
-  if (tasks.length > limit) scheduleVirtualReconcile();
+  const focusedId = focusedUuid();
+  let scanned = 0;
+  while (
+    virtualCursor < virtualItems.length &&
+    scanned < VIRTUAL_SCAN_LIMIT &&
+    (deadline.didTimeout || deadline.timeRemaining() > VIRTUAL_MIN_IDLE_MS)
+  ) {
+    const item = virtualItems[virtualCursor++];
+    scanned += 1;
+    const task = virtualTaskOf(item, focusedId, isPanMoving);
+    if (!task || !applyVirtualTask(task, focusedId, isPanMoving)) continue;
+    scheduleVirtualSlice();
+    return;
+  }
+  if (virtualCursor < virtualItems.length) {
+    scheduleVirtualSlice();
+    return;
+  }
+  finishVirtualPass();
+}
+
+const reconcileVirtualBlocks = (
+  itemsToSeed: CanvasItem[] = state.items,
+  includeMounted = false,
+) => {
+  if (isCapturingExport) return;
+  seedVirtualPlaceholders(itemsToSeed, includeMounted);
+  startVirtualPass();
 };
 
 const scheduleVirtualReconcile = () => {
-  if (virtualRafId) return;
-  virtualRafId = requestAnimationFrame(runVirtualReconcileFrame);
+  if (isCapturingExport) return;
+  if (virtualPassActive) {
+    virtualPassPending = true;
+    return;
+  }
+  startVirtualPass();
 };
 // #endregion 编辑器虚拟化
 
@@ -4444,7 +4533,7 @@ const load = async (raw: string) => {
   // 旧文档的快照全部失效，且要在首次渲染前定好虚拟集（否则 N 块先建实例再逐个销毁）
   virtualSnapshots.value = {};
   virtualScrolls.clear();
-  reconcileVirtualBlocks();
+  reconcileVirtualBlocks(state.items, true);
   // 曲别针链接随文档持久化（watcher 会过滤失效链接）
   linkedPairs.value = new Set(
     Array.isArray(parsed.links) ? parsed.links.filter((k: unknown) => typeof k === 'string') : [],
@@ -4458,7 +4547,7 @@ const load = async (raw: string) => {
   await nextTick();
   autoArrange();
   // 排列改了 layout，所以要按落定后的位置再定一次虚拟集（首次渲染那次用的是文件里的旧坐标）
-  reconcileVirtualBlocks();
+  reconcileVirtualBlocks([]);
   state.items.forEach((item) => {
     const inst = componentRefs.value[item.uuid];
     if (inst?.applyConfig) inst.applyConfig(item.config);
@@ -4721,7 +4810,11 @@ onUnmounted(() => {
   containerObserver = null;
   hoverPointerQuery.removeEventListener('change', syncHoverPointer);
   if (geometryRafId) cancelAnimationFrame(geometryRafId);
+  if (virtualIdleId !== null && typeof window.cancelIdleCallback === 'function')
+    window.cancelIdleCallback(virtualIdleId);
+  virtualIdleId = null;
   if (virtualRafId) cancelAnimationFrame(virtualRafId);
+  virtualPassActive = false;
   if (panRafId) cancelAnimationFrame(panRafId);
   canvasContainerRef.value?.removeEventListener('mousedown', handleCanvasMouseDownCapture, true);
   window.removeEventListener('mousedown', onGlobalMouseDownCapture, true);
@@ -4833,6 +4926,7 @@ async function buildExportSnapshot(): Promise<ExportCanvasSnapshot> {
     isCapturingExport = false;
     virtualSnapshots.value = previousSnapshots;
     isEditMode.value = wasEditMode;
+    reconcileVirtualBlocks();
   }
 }
 // #endregion 导出快照
