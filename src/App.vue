@@ -21,7 +21,10 @@ import {
   watch,
 } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { listen } from '@tauri-apps/api/event';
 import { isTauri } from '@tauri-apps/api/core';
+import { exit } from '@tauri-apps/plugin-process';
 
 import { attachConsole } from '@tauri-apps/plugin-log';
 import { useDisplay } from 'vuetify';
@@ -53,6 +56,9 @@ if (isTauri()) {
 }
 
 const router = useRouter();
+const isCloseDialogOpen = ref(false);
+let stopCloseRequest: (() => void) | undefined;
+let stopCaptureSettingsRequest: (() => void) | undefined;
 
 onMounted(async () => {
   await router.isReady();
@@ -62,6 +68,12 @@ onMounted(async () => {
 
   try {
     const win = getCurrentWindow();
+    stopCloseRequest = await listen('main-close-requested', () => {
+      isCloseDialogOpen.value = true;
+    });
+    stopCaptureSettingsRequest = await listen('open-capture-settings', () => {
+      void router.push('/settings/capture').catch((error) => logError(getErrorMessage(error)));
+    });
     await win.show();
   } catch (error) {
     logError(getErrorMessage(error));
@@ -320,11 +332,25 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopCloseRequest?.();
+  stopCaptureSettingsRequest?.();
   if (bootTitleTimer !== undefined) clearTimeout(bootTitleTimer);
   clearTimeout(titleSwitchTimer);
   detachSecretKeyboard?.();
   disposeUpdateListener();
 });
+
+const minimizeToFloat = async () => {
+  try {
+    const float = await WebviewWindow.getByLabel('float');
+    if (!float) throw new Error('截图悬浮窗未创建');
+    await float.show();
+    await appWindow?.hide();
+    isCloseDialogOpen.value = false;
+  } catch (error) {
+    logError(getErrorMessage(error));
+  }
+};
 
 const titleRollName = computed(() =>
   titleRollDirection.value === 'top-down' ? 'title-roll-down' : 'title-roll-up',
@@ -511,6 +537,18 @@ function navigateFromMenu(path: string) {
     <QuickOpenPalette />
     <UpdateDialog />
     <FirstRunSetupDialog />
+    <v-dialog style="z-index: 4000" v-model="isCloseDialogOpen" max-width="420" persistent>
+      <v-card>
+        <v-card-title>要如何关闭 Mindrizzle？</v-card-title>
+        <v-card-text>退出应用，或缩小到桌面悬浮球并继续使用截图。</v-card-text>
+        <v-card-actions>
+          <v-btn variant="text" @click="isCloseDialogOpen = false">取消</v-btn>
+          <v-spacer />
+          <v-btn variant="tonal" @click="minimizeToFloat">缩小到悬浮球</v-btn>
+          <v-btn color="primary" @click="exit(0)">退出应用</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
     <div
       class="loading-curtain"
       :class="`is-${curtainState}`"

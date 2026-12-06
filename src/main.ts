@@ -6,10 +6,8 @@ import NoteSet from './Views/NoteSets.vue';
 import Home from './Views/Home.vue';
 import { routeTransition } from './utils/routeTransition.ts';
 import { loadEditorComponent } from './utils/editorRoute';
-import { getSetting } from './utils/settingsStore';
 import { isDeveloperMode, loadDeveloperMode } from './utils/developerMode';
-import { APPEARANCE_SETTING_KEY, isAppearancePreference } from './utils/appearancePreference';
-import { defaultThemes } from './Vuetify.ts';
+import { restoreAppearance } from './utils/restoreAppearance';
 import 'unfonts.css';
 
 const routes = [
@@ -82,39 +80,13 @@ async function mountApplication() {
   }
 
   try {
-    const preference = await getSetting<unknown>(APPEARANCE_SETTING_KEY);
-    if (isAppearancePreference(preference)) {
-      applySavedColors(
-        vuetify.theme.themes.value.light.colors,
-        defaultThemes.light.colors,
-        preference.lightColors,
-      );
-      applySavedColors(
-        vuetify.theme.themes.value.dark.colors,
-        defaultThemes.dark.colors,
-        preference.darkColors,
-      );
-      // 启动时还没挂载 DOM，没有内容可过渡；且 View Transition 被中止会让主题静默不生效
-      await vuetify.theme.change(preference.theme);
-    }
+    // 启动时还没挂载 DOM，没有内容可过渡；且 View Transition 被中止会让主题静默不生效
+    await restoreAppearance();
   } catch (error) {
     console.error('恢复外观设置失败：', error);
   }
 
   createApp(App).use(vuetify).use(router).mount('#app');
-}
-
-function applySavedColors(
-  target: object,
-  defaults: object,
-  savedColors: Record<string, string | number>,
-) {
-  const validColors = Object.fromEntries(
-    Object.entries(savedColors).filter(([name]) =>
-      Object.prototype.hasOwnProperty.call(defaults, name),
-    ),
-  );
-  Object.assign(target, validColors);
 }
 
 void mountApplication();

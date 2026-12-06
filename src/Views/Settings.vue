@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
+  mdiCameraOutline,
   mdiBug,
   mdiInformationOutline,
   mdiPalette,
@@ -14,6 +15,7 @@ import advanced from './SettingTabs/Advanced.vue';
 import appearance from './SettingTabs/Appearance.vue';
 import developer from './SettingTabs/Developer.vue';
 import interfaceTab from './SettingTabs/Interface.vue';
+import captureTab from './SettingTabs/Capture.vue';
 import SettingsTabHost from './SettingTabs/SettingsTabHost.vue';
 import { isDeveloperMode } from '../utils/developerMode';
 import { pendingSettingsTab } from '../utils/settingsTabIntent';
@@ -36,6 +38,12 @@ const SETTINGS_TABS = [
     label: '界面',
     component: interfaceTab,
     icon: mdiSwapVertical,
+  },
+  {
+    value: 'capture',
+    label: '截图速记',
+    component: captureTab,
+    icon: mdiCameraOutline,
   },
   {
     value: 'advanced',

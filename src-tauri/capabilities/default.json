@@ -13,8 +13,10 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-show",
+    "core:window:allow-hide",
     "updater:default",
     "process:allow-restart",
+    "process:allow-exit",
     "os:default"
   ]
 }

@@ -4,6 +4,7 @@ import vuetify from 'vite-plugin-vuetify';
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import ViteFonts from 'unplugin-fonts/vite';
+import path from 'node:path';
 
 const { TAURI_DEV_HOST: host, HOME: homeDir } = process.env;
 
@@ -71,9 +72,17 @@ export default defineConfig(async () => ({
   build: {
     // Tauri 各平台 WebView 均为现代内核，无需为旧浏览器降级转译
     target: 'esnext',
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        capture: path.resolve(__dirname, 'capture.html'),
+        float: path.resolve(__dirname, 'float.html'),
+        floatMenu: path.resolve(__dirname, 'float-menu.html'),
+      },
+    },
   },
   optimizeDeps: {
-    entries: ['index.html'],
+    entries: ['index.html', 'capture.html', 'float.html', 'float-menu.html', 'src/**/*.{vue,ts}'],
   },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {

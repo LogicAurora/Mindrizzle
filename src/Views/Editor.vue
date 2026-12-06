@@ -137,6 +137,7 @@ import { CANVAS_COMPONENTS } from '../Controls/Canvas/Registry/canvasComponents.
 import { isDeveloperMode } from '../utils/developerMode';
 import { screenToContent } from '../utils/canvasCoords';
 import { fileOperations, noteFileLocationOf } from '../fileOperations';
+import { invokeCommand } from '../utils/invoke';
 import { getErrorMessage } from '../utils/getErrorMessage.ts';
 import { takePendingEditorBody } from '../utils/editorRoute';
 import { touchNoteSetUpdatedAt } from '../utils/noteSetStore';
@@ -272,6 +273,7 @@ const dir = typeof route.query.dir === 'string' ? route.query.dir : undefined;
 const filePath = typeof route.query.path === 'string' ? route.query.path : undefined;
 const noteRef = { fileName: String(fileName ?? ''), dir, filePath };
 const noteLocation = noteFileLocationOf(noteRef);
+const editorSessionId = crypto.randomUUID();
 // 组件数据 store 拿不到路由参数，进编辑页先把笔记位置写进上下文
 setCurrentNote(noteRef);
 const pendingEditorBody = takePendingEditorBody(noteRef);
@@ -371,6 +373,13 @@ const initializeEditor = async () => {
     }
     noteLoadController?.setProgress(2);
     await load();
+    await load();
+    if (isTauri()) {
+      await invokeCommand<void>('report_open_note', {
+        location: noteLocation,
+        sessionId: editorSessionId,
+      });
+    }
     noteLoadController?.setProgress(100);
   } catch (error) {
     if (isTauri()) logError(getErrorMessage(error));
@@ -401,6 +410,12 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (isTauri()) {
+    void invokeCommand<void>('report_open_note', {
+      location: null,
+      sessionId: editorSessionId,
+    }).catch((error) => logError(getErrorMessage(error)));
+  }
   window.removeEventListener('mouseup', onMouseUp);
   window.removeEventListener('mousedown', trackMouseDown);
 });

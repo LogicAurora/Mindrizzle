@@ -11,6 +11,7 @@
    - 卡顿 → [09-perf](09-perf.md)
    - 诡异行为 → [11-workarounds](11-workarounds.md)
    - 批注/连接线 → [12-annotation](12-annotation.md)
+   - 截图速记 → [14-screenshot](14-screenshot.md)
    - 新增块类型 → [../components/README.md](../components/README.md)
 
 ## 文件索引
@@ -31,6 +32,7 @@
 | 11-workarounds.md     | 非逻辑防御清单     |
 | 12-annotation.md      | 批注模式与连接线   |
 | 13-export.md          | HTML / PDF 导出    |
+| 14-screenshot.md      | 截图速记与冷插入   |
 
 > 组件开发（定义、上下文、设置面板、私有文件）见 [../components/](../components/)：
 > 先读 [快速上手](../components/01-quick-start.md)。

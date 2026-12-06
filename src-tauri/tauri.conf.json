@@ -10,6 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "Mindrizzle",
@@ -17,7 +18,7 @@
         "height": 600,
         "minHeight": 340,
         "minWidth": 340,
-        "visible": false,
+        "visible": true,
         "resizable": true,
         "decorations": false
       }
