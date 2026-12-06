@@ -79,7 +79,8 @@ export type TaskListBlockConfig = WidgetConfig & {
 };
 
 export interface ComponentController {
-  saveConfig?: () => Partial<WidgetConfig>;
+  // 返回 undefined 表示实例当前没有可信状态（如已虚拟化），画布应保留已有 config
+  saveConfig?: () => Partial<WidgetConfig> | undefined;
   loadConfig?: (config: WidgetConfig) => void;
   // SDK 宿主块用这三个方法取代 saveConfig/loadConfig：配置由块自持，画布只负责搬运
   flushConfig?: () => Partial<WidgetConfig>;

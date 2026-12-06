@@ -2252,7 +2252,8 @@ defineExpose({
   },
   // 供父组件统一调用保存/加载，不按组件类型特判
   saveConfig() {
-    return { content: editor.state.doc.toJSON() };
+    // 虚拟化后编辑器未挂载，state 是空 doc；拿去覆盖 config 会丢内容
+    return editorMounted ? { content: editor.state.doc.toJSON() } : undefined;
   },
   loadConfig(config: { content?: NodeJSON | null }) {
     if (config?.content) applyContent(config.content as NodeJSON);

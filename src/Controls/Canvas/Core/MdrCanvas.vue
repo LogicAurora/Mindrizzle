@@ -3791,6 +3791,8 @@ const handleCanvasFocusin = (e: FocusEvent) => {
 // #region 数据同步与布局刷新
 const syncComponentData = () => {
   state.items.forEach((item) => {
+    // 虚拟化实例是占位重建的，其内部状态（如富文本空 doc）不可信；config 已在 virtualizeBlock 落库
+    if (isVirtualized(item.uuid)) return;
     const inst = componentRefs.value[item.uuid];
     const saved = inst?.flushConfig?.() ?? inst?.saveConfig?.();
     if (saved) {

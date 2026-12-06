@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-22 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 08 序列化与加载
 
@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-  A["save()"] --> B["syncComponentData 拉取各组件 saveConfig"]
+  A["save()"] --> B["syncComponentData 拉取各组件 saveConfig（跳过虚拟化块）"]
   B --> C["计算块群包围盒中心 cx, cy"]
   C --> D["toSaveRect 相对 origin + pan - 中心"]
   D --> E["序列化 items（单一 layout）"]

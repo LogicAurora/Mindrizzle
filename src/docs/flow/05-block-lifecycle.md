@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-30 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 05 块生命周期
 
@@ -84,6 +84,7 @@ flowchart TD
 - 无论哪条路线，快照都仍过一遍 `sanitizeSnapshot`，并保留 `.inner-component` 类的交接约束。
 
 > 顺序很重要：**先 saveConfig → 再记录滚动 → 最后克隆 HTML**。实例一去，doc 与 DOM 都取不到。
+> 虚拟化后重建的占位实例没有可信状态（富文本是空 doc），所以 `syncComponentData` 跳过虚拟化块，未挂载编辑器的 `saveConfig` 也返回 `undefined`，避免空内容覆盖已落库的 config。
 
 ## 图 5.5 自动高度与光标跟随（组件内实现）
 
