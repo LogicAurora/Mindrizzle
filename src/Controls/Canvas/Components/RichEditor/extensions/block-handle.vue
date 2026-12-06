@@ -140,39 +140,64 @@ function syncTmOverlap() {
 // 桥接区必须恰好跨过 popup 与块之间的空隙：过宽会盖住紧贴 popup 的文字（左/上/下）或滚动条（右），
 // 所以四侧都按实测空隙自适应；量不到时退回 CSS 的 48px 保守值（宁可闪灭也不能漏掉桥接）
 const BRIDGE_OVERLAP = 2;
+const BRIDGE_FALLBACK_DELAY_MS = 32;
 let bridgeRaf = 0;
-function syncBridgeGap() {
-  const measure = () => {
-    const view = getView(props.editor);
-    const wrapper = view?.dom?.closest('.drag-wrapper') as HTMLElement | null;
-    // 多块各自都渲染 popup，所以必须按块 uuid 精确取，否则会量到别的隐藏 popup
-    const uuid = wrapper?.dataset.uuid;
-    const popup = uuid
-      ? document.querySelector<HTMLElement>(`.block-handle-popup[data-uuid="${uuid}"]`)
-      : null;
-    const row = activeHover.value ? getBlockRect(view, activeHover.value.pos) : null;
-    if (!wrapper || !popup) return;
-    const pr = popup.getBoundingClientRect();
-    if (pr.width <= 0 || pr.height <= 0) return;
-    const wr = wrapper.getBoundingClientRect();
-    // 两者同为布局坐标（Chrome 下 BCR 不含 zoom），相减与画布缩放无关；加 2px 余量后桥接区只压住块边缘 2px
-    const bridgeOf = (gap: number) => `${Math.max(Math.ceil(gap) + BRIDGE_OVERLAP, 1)}px`;
-    popup.style.setProperty('--block-handle-bridge', bridgeOf(pr.left - wr.right));
-    popup.style.setProperty('--block-handle-bridge-left', bridgeOf(wr.left - pr.right));
-    if (!row) return;
-    const verticalGap =
-      handlePlacement.value === 'top'
-        ? row.top - pr.bottom
-        : handlePlacement.value === 'bottom'
-          ? pr.top - row.bottom
-          : 0;
-    popup.style.setProperty('--block-handle-bridge-y', bridgeOf(verticalGap));
-  };
+let bridgeFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelBridgeGap() {
   cancelAnimationFrame(bridgeRaf);
-  bridgeRaf = requestAnimationFrame(measure);
-  // 后台标签页 rAF 不派发，所以用定时器兜底（重复测量幂等）
-  setTimeout(measure, 0);
+  bridgeRaf = 0;
+  if (bridgeFallbackTimer) clearTimeout(bridgeFallbackTimer);
+  bridgeFallbackTimer = null;
 }
+
+function measureBridgeGap() {
+  if (!showPopup.value) return;
+  const view = getView(props.editor);
+  const wrapper = view?.dom?.closest('.drag-wrapper') as HTMLElement | null;
+  const uuid = wrapper?.dataset.uuid;
+  const popup = uuid
+    ? document.querySelector<HTMLElement>(`.block-handle-popup[data-uuid="${uuid}"]`)
+    : null;
+  if (!wrapper || !popup) return;
+  const pr = popup.getBoundingClientRect();
+  if (pr.width <= 0 || pr.height <= 0) return;
+  const wr = wrapper.getBoundingClientRect();
+  const placement = handlePlacement.value;
+  const hover = activeHover.value;
+  const row =
+    hover && (placement === 'top' || placement === 'bottom') ? getBlockRect(view, hover.pos) : null;
+  const bridgeOf = (gap: number) => `${Math.max(Math.ceil(gap) + BRIDGE_OVERLAP, 1)}px`;
+  popup.style.setProperty('--block-handle-bridge', bridgeOf(pr.left - wr.right));
+  popup.style.setProperty('--block-handle-bridge-left', bridgeOf(wr.left - pr.right));
+  if (!row) return;
+  const verticalGap = placement === 'top' ? row.top - pr.bottom : pr.top - row.bottom;
+  popup.style.setProperty('--block-handle-bridge-y', bridgeOf(verticalGap));
+}
+
+function syncBridgeGap() {
+  if (!showPopup.value) {
+    cancelBridgeGap();
+    return;
+  }
+  cancelAnimationFrame(bridgeRaf);
+  bridgeRaf = requestAnimationFrame(() => {
+    bridgeRaf = 0;
+    if (bridgeFallbackTimer) clearTimeout(bridgeFallbackTimer);
+    bridgeFallbackTimer = null;
+    measureBridgeGap();
+  });
+  // rAF 可用时取消兜底，内置预览不派发 rAF 时 32ms 后只补测一次
+  if (bridgeFallbackTimer) return;
+  bridgeFallbackTimer = setTimeout(() => {
+    bridgeFallbackTimer = null;
+    cancelAnimationFrame(bridgeRaf);
+    bridgeRaf = 0;
+    measureBridgeGap();
+  }, BRIDGE_FALLBACK_DELAY_MS);
+}
+
+onUnmounted(cancelBridgeGap);
 
 // tm 遮挡与桥接区宽度需随 hover 位置/显隐/放置方向/keepAlive 一起重算
 watch([showPopup, activeHover, popupKeep, handlePlacement], () => {

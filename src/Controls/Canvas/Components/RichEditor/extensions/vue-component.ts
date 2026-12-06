@@ -740,17 +740,14 @@ export const vueComponentNodeView = defineVueNodeView({
         view.dispatch(view.state.tr.delete(pos, pos + node.value.nodeSize));
       };
 
-      watch(
-        [effectiveMaxWidth, () => node.value.attrs.width],
-        ([maxW, currentW]) => {
-          if (maxW < currentW) {
-            const newWidth = Math.floor(maxW);
-            const currentHeight = node.value.attrs.height;
-            handleResize(newWidth, currentHeight);
-          }
-        },
-        { immediate: true },
-      );
+      const enforceMaxWidth = () => {
+        const maxWidth = effectiveMaxWidth.value;
+        if (maxWidth >= node.value.attrs.width) return;
+        handleResize(Math.floor(maxWidth), node.value.attrs.height);
+      };
+      const scheduleMaxWidth = () => queueMicrotask(enforceMaxWidth);
+      watch([effectiveMaxWidth, () => node.value.attrs.width], scheduleMaxWidth);
+      queueMicrotask(enforceMaxWidth);
 
       onMounted(() => {
         editorWrapper = view.dom.closest('.editor-wrapper') as HTMLElement | null;

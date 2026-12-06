@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-08 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 10 工具函数索引
 
@@ -17,6 +17,7 @@ flowchart TB
     B2["getBlockRect(view, pos)"]
     B3["getClipRect(view)"]
     B4["getVisibleBlockRectInViewport(view, el)"]
+    B7["getCanvasViewportGeometry(view)<br/>共享 viewport / clip 测量"]
     B5["isFullyVisibleInCanvas(el)"]
     B6["getPopupHeight / getPopupWidth"]
   end

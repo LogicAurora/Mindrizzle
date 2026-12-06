@@ -162,7 +162,12 @@
 
       <div
         v-if="
-          hasHoverPointer && addPreviewPos && addPreviewKey && previewVisible && !isAnnotationMode
+          hasHoverPointer &&
+          addPreviewPos &&
+          addPreviewKey &&
+          previewVisible &&
+          !isAnnotationMode &&
+          !isPanning
         "
         class="add-preview"
         :style="addPreviewStyle"
@@ -189,7 +194,12 @@
     <!-- 箭头用屏幕坐标、不随画布变换，所以定位在容器层 -->
     <div
       v-if="
-        !isMobileDevice() && !isAnnotationMode && addPreviewPos && addPreviewKey && !previewVisible
+        !isMobileDevice() &&
+        !isAnnotationMode &&
+        addPreviewPos &&
+        addPreviewKey &&
+        !previewVisible &&
+        !isPanning
       "
       class="add-preview-arrow"
       :style="previewArrowStyle"
@@ -632,7 +642,11 @@ watch(
   isPanning,
   (active) => {
     document.body.classList.toggle('canvas-panning', active);
-    if (active) return;
+    if (active) {
+      cancelPreviewFrame();
+      addPreviewPos.value = null;
+      return;
+    }
     window.dispatchEvent(
       new CustomEvent('Mindrizzle:canvas-transform', { detail: { zoom: zoom.value } }),
     );
@@ -719,7 +733,8 @@ const mouseScreen = ref({ x: -9999, y: -9999 });
 
 const updateMousePos = (e: MouseEvent | PointerEvent) => {
   // hover 转发与 hideAllBlockHandles 的伪 pointermove 分别带布局坐标与 -9999，混进 lastMouse 会让贴边判定反向且速度拉满
-  if (!e.isTrusted) return;
+  if (!e.isTrusted || (e.type === 'pointermove' && (e as PointerEvent).pointerType === 'mouse'))
+    return;
   const target = e.target as HTMLElement;
   const isCanvasTarget = target.closest?.('.canvas-container') === canvasContainerRef.value;
   const hasActivePointerSession =
@@ -1213,7 +1228,7 @@ const cornerStyleOf = (id: string): CSSProperties => {
 const recomputeMasks = () => {
   edgeMasksMap.value = computeEdgeMasks();
   cornerHitsMap.value = computeCornerHits();
-  paperclipCandidates.value = computePaperclipCandidates();
+  setPaperclipCandidates(computePaperclipCandidates());
 };
 
 // autoHeight 逐字符改高、O(N²) 刷新会卡输入，所以高频路径合并到每帧一次
@@ -2237,6 +2252,14 @@ interface PaperclipCandidate {
   linked: boolean;
 }
 
+interface PaperclipSearch {
+  point: { x: number; y: number };
+  scale: number;
+  bestKey: string | null;
+  bestOrder: number;
+  bestDistanceSquared: number;
+}
+
 // popup 上侧开启会盖住曲别针，所以此时清空
 const paperclipCandidateOf = (first: CanvasItem, second: CanvasItem): PaperclipCandidate | null => {
   const key = pairKey(first.uuid, second.uuid);
@@ -2262,25 +2285,84 @@ const computePaperclipCandidates = (): PaperclipCandidate[] => {
 };
 
 const paperclipCandidates = shallowRef<PaperclipCandidate[]>([]);
+// 64 content px 覆盖最小缩放 0.5 下的 32px 命中半径，指针查询最多检查 3×3 个网格
+const PAPERCLIP_CELL_SIZE = 64;
+const PAPERCLIP_PROXIMITY_SQUARED = PAPERCLIP_PROXIMITY * PAPERCLIP_PROXIMITY;
+const PAPERCLIP_CELL_RADIUS = Math.ceil(PAPERCLIP_PROXIMITY / ZOOM_MIN / PAPERCLIP_CELL_SIZE);
+const paperclipCells = new Map<number, Map<number, PaperclipCandidate[]>>();
+const paperclipCandidateOrder = new Map<string, number>();
+
+const setPaperclipCandidates = (candidates: PaperclipCandidate[]) => {
+  paperclipCandidates.value = candidates;
+  paperclipCells.clear();
+  paperclipCandidateOrder.clear();
+  candidates.forEach((candidate, order) => {
+    paperclipCandidateOrder.set(candidate.key, order);
+    const cellX = Math.floor(candidate.x / PAPERCLIP_CELL_SIZE);
+    const cellY = Math.floor(candidate.y / PAPERCLIP_CELL_SIZE);
+    let column = paperclipCells.get(cellX);
+    if (!column) {
+      column = new Map();
+      paperclipCells.set(cellX, column);
+    }
+    const cell = column.get(cellY);
+    if (cell) cell.push(candidate);
+    else column.set(cellY, [candidate]);
+  });
+};
+
+const searchPaperclipCell = (cellX: number, cellY: number, search: PaperclipSearch) => {
+  const candidates = paperclipCells.get(cellX)?.get(cellY);
+  if (!candidates) return;
+  for (const candidate of candidates) {
+    const deltaX = (candidate.x - search.point.x) * search.scale;
+    const deltaY = (candidate.y - search.point.y) * search.scale;
+    const distanceSquared = deltaX * deltaX + deltaY * deltaY;
+    const order = paperclipCandidateOrder.get(candidate.key);
+    if (order === undefined) continue;
+    const isCloser = distanceSquared < search.bestDistanceSquared;
+    const isEarlierTie = distanceSquared === search.bestDistanceSquared && order < search.bestOrder;
+    if (distanceSquared > PAPERCLIP_PROXIMITY_SQUARED || (!isCloser && !isEarlierTie)) continue;
+    search.bestDistanceSquared = distanceSquared;
+    search.bestOrder = order;
+    search.bestKey = candidate.key;
+  }
+};
+
+const nearestPaperclipKey = (point: { x: number; y: number }): string | null => {
+  const centerX = Math.floor(point.x / PAPERCLIP_CELL_SIZE);
+  const centerY = Math.floor(point.y / PAPERCLIP_CELL_SIZE);
+  const search: PaperclipSearch = {
+    point,
+    scale: zoom.value,
+    bestKey: null,
+    bestOrder: Infinity,
+    bestDistanceSquared: Infinity,
+  };
+  for (
+    let cellX = centerX - PAPERCLIP_CELL_RADIUS;
+    cellX <= centerX + PAPERCLIP_CELL_RADIUS;
+    cellX += 1
+  ) {
+    for (
+      let cellY = centerY - PAPERCLIP_CELL_RADIUS;
+      cellY <= centerY + PAPERCLIP_CELL_RADIUS;
+      cellY += 1
+    ) {
+      searchPaperclipCell(cellX, cellY, search);
+    }
+  }
+  return search.bestKey;
+};
 
 // 每帧对缓存候选判距记录最近命中 key，显隐经 v-show 切换
 const nearClipKey = ref<string | null>(null);
 const updateNearClip = (clientX: number, clientY: number) => {
   const cr = viewRect.value;
   if (!cr) return;
-  let best: string | null = null;
-  let bestDist = Infinity;
-  paperclipCandidates.value.forEach((c) => {
-    // 曲别针在 .canvas 内，所以屏幕位置需加 origin/pan/容器偏移
-    const sx = c.x * zoom.value + origin.x + pan.x + cr.left;
-    const sy = c.y * zoom.value + origin.y + pan.y + cr.top;
-    const d = Math.hypot(sx - clientX, sy - clientY);
-    if (d <= PAPERCLIP_PROXIMITY && d < bestDist) {
-      bestDist = d;
-      best = c.key;
-    }
-  });
-  if (nearClipKey.value !== best) nearClipKey.value = best;
+  const point = screenToContent(canvasTransform(), cr, clientX, clientY);
+  const next = nearestPaperclipKey(point);
+  if (nearClipKey.value !== next) nearClipKey.value = next;
 };
 
 // 块拖拽走自定义路径、VDR 冲突检测不触发，所以松开时自行检测重叠并回退
@@ -3268,6 +3350,7 @@ const applyAddPreview = () => {
     !hasHoverPointer.value ||
     state.selectedIds.size > 0 ||
     !addPreviewKey.value ||
+    isPanning.value ||
     selectionState.active ||
     customDrag.active
   ) {
@@ -3286,6 +3369,7 @@ const updateAddPreview = (e: MouseEvent) => {
     !hasHoverPointer.value ||
     state.selectedIds.size > 0 ||
     !addPreviewKey.value ||
+    isPanning.value ||
     selectionState.active ||
     customDrag.active
   ) {
@@ -3437,7 +3521,7 @@ const onBlockPopupTopChange = (e: Event) => {
 
 // 候选改为缓存后，需在 popup 上侧开关/链接变化时显式刷新
 watch([popupTopOpen, linkedPairs], () => {
-  paperclipCandidates.value = computePaperclipCandidates();
+  setPaperclipCandidates(computePaperclipCandidates());
 });
 
 interface ScreenRect {
@@ -3704,6 +3788,7 @@ const isHoverOwnerLocked = (e: MouseEvent): boolean =>
   e.button !== 0 ||
   !!resizeSession ||
   selectionState.active ||
+  panSession.active ||
   customDrag.active ||
   !!popupActiveUuid.value ||
   e.ctrlKey ||

@@ -1603,9 +1603,29 @@ const onTextSelectionPointerMove = (event: PointerEvent) => {
   const toolbarVisible = isTextSelectionToolbarVisible.value;
   // 拖动建立选区期间工具栏必然收起，逐条指针事件重算没有意义
   if (event.buttons !== 0 && (toolbarVisible || isTextSelectionDragging.value)) return;
+  const isToolbarTarget =
+    event.target instanceof Element &&
+    event.target.closest('.text-selection-toolbar, .text-selection-color-picker');
+  if (toolbarVisible && !pendingApply.value && isToolbarTarget) {
+    toolbarPointer.x = event.clientX;
+    toolbarPointer.y = event.clientY;
+    isPointerOverTextSelectionToolbar.value = true;
+    cancelToolbarHide();
+    return;
+  }
   if (isEventTargetInEditor(event.target)) {
     // 工具栏未显示且编辑器里没有文本选区时，指针移动没有任何可更新的内容
     if (!toolbarVisible && (!editorMounted || !isSelectionInsideEditor())) return;
+    if (toolbarVisible && event.target instanceof Node) {
+      const range = selectionRangeInsideEditor();
+      if (range?.intersectsNode(event.target)) {
+        toolbarPointer.x = event.clientX;
+        toolbarPointer.y = event.clientY;
+        isPointerOverTextSelectionToolbar.value = false;
+        cancelToolbarHide();
+        return;
+      }
+    }
     updateTextSelectionToolbar(event);
     return;
   }

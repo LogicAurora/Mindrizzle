@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-01 -->
+<!-- 最后验证: 2026-12-06 -->
 
 # 07 事件连锁反应
 
@@ -11,10 +11,11 @@ flowchart TD
   A["pan.x/y 或 zoom.value 变化"] --> B["watch 触发（flush: post）"]
   B --> C["invalidateCanvasScaleCache()"]
   C --> D["派发 Mindrizzle:canvas-transform"]
-  D --> E["useHoverState onCanvasTransform<br/>syncCanvasZoom（读缓存）+ refreshPlacement"]
-  D --> F["useHoverUi onCanvasTransform<br/>popup/高亮未显示则提前返回"]
-  D --> G["RichTextEditor onCanvasTransform<br/>仅 autoHeight 或选区交互态时重测"]
-  D --> H["block-handle 内部监听"]
+  D --> D2["editorGlobalEvents<br/>按 owner 与 activeEntries 索引派发"]
+  D2 --> E["useHoverState onCanvasTransform<br/>syncCanvasZoom（读缓存）+ refreshPlacement"]
+  D2 --> F["useHoverUi onCanvasTransform<br/>popup/高亮未显示则提前返回"]
+  D2 --> G["RichTextEditor onCanvasTransform<br/>仅 autoHeight 或选区交互态时重测"]
+  D2 --> H["block-handle 内部监听"]
   B --> I{"customDrag.active?"}
   I -->|是| J["syncDragDom()"]
   I -->|否| K["跳过"]
@@ -25,7 +26,7 @@ flowchart TD
 
 > 视口外块提示由 `edgeMarkerPath` computed 在渲染期重算，O(N) 遍历块 + 单条 path，与 `.canvas` 的 transform 同帧落盘（见 09-perf）。
 > `Mindrizzle:canvas-transform` 每帧重派，监听方全部经 `editorGlobalEvents.ts` 共享派发：
-> 归属块（按事件目标祖先反查）与 `isActive()` 为真的块才执行，纯平移时不在交互的块零开销。
+> 归属块按事件目标祖先反查，其他块通过响应式 `activeEntries` 索引，只执行活跃监听。
 
 ## 图 7.2 块选中变化的连锁反应
 
