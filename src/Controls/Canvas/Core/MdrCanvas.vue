@@ -286,7 +286,7 @@ import {
   type Point,
   type ViewportOrigin,
 } from '../../../utils/canvasCoords.ts';
-import { generateBlockUuid } from '../../../utils/blockUuid.ts';
+import { claimMappedUuid, generateBlockUuid } from '../../../utils/blockUuid.ts';
 import { canvasAutoPan } from '../../../utils/canvasAutoPan.ts';
 import type {
   ClipboardBlock,
@@ -294,7 +294,7 @@ import type {
   ClipboardSnapshot,
   ClipboardSource,
 } from '../../../utils/blockClipboard.ts';
-import { copyComponentFiles } from '../../../utils/componentDataStore.ts';
+import { copyComponentFiles, isValidComponentUuid } from '../../../utils/componentDataStore.ts';
 import { getErrorMessage } from '../../../utils/getErrorMessage.ts';
 import { getCurrentNote } from '../../../utils/noteContext.ts';
 import {
@@ -3789,15 +3789,19 @@ const handleCanvasFocusin = (e: FocusEvent) => {
 // #endregion 框选收尾与点击
 
 // #region 数据同步与布局刷新
+// 富文本正文等只在 flushConfig / saveConfig 时回写，保存与复制取用时都得先拉一次
+const flushedConfigOf = (item: CanvasItem): WidgetConfig => {
+  const inst = componentRefs.value[item.uuid];
+  const saved = inst?.flushConfig?.() ?? inst?.saveConfig?.();
+  return saved ? ({ ...item.config, ...saved } as WidgetConfig) : item.config;
+};
+
 const syncComponentData = () => {
   state.items.forEach((item) => {
     // 虚拟化实例是占位重建的，其内部状态（如富文本空 doc）不可信；config 已在 virtualizeBlock 落库
     if (isVirtualized(item.uuid)) return;
-    const inst = componentRefs.value[item.uuid];
-    const saved = inst?.flushConfig?.() ?? inst?.saveConfig?.();
-    if (saved) {
-      item.config = { ...item.config, ...saved } as WidgetConfig;
-    }
+    const config = flushedConfigOf(item);
+    if (config !== item.config) item.config = config;
   });
 };
 
@@ -4392,7 +4396,7 @@ const copySelection = (): ClipboardSnapshot | null => {
     blocks: selected.map((item) => ({
       uuid: item.uuid,
       component: item.component,
-      config: JSON.parse(JSON.stringify(item.config)),
+      config: JSON.parse(JSON.stringify(flushedConfigOf(item))),
       layout: { ...item.layout },
       arranged: item.arranged,
     })),
@@ -4506,21 +4510,53 @@ const copyPastedAssets = (
   });
 };
 
+// 行内组件的 uuid 就是组件数据目录名，复制块时必须换新并搬目录，否则两块共用一份资产
+const remapEmbedUuids = (value: unknown, uuidMap: Map<string, string>): void => {
+  if (Array.isArray(value)) {
+    value.forEach((entry) => remapEmbedUuids(entry, uuidMap));
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const node = value as { type?: unknown; attrs?: { uuid?: unknown } };
+  const attrs = node.attrs;
+  const uuid = attrs?.uuid;
+  if (
+    node.type === 'vueComponent' &&
+    attrs &&
+    typeof uuid === 'string' &&
+    isValidComponentUuid(uuid)
+  ) {
+    attrs.uuid = claimMappedUuid(uuid, uuidMap);
+  }
+  Object.values(node).forEach((entry) => remapEmbedUuids(entry, uuidMap));
+};
+
+const copyEmbedAssets = (uuidMap: Map<string, string>, source: ClipboardSource): void => {
+  uuidMap.forEach((target, origin) => {
+    void copyComponentFiles(origin, target, source).catch((cause: unknown) => {
+      if (isTauri()) void logError(`粘贴行内组件数据失败：${getErrorMessage(cause)}`);
+    });
+  });
+};
+
 const pasteBlocks = (entry: ClipboardEntry): void => {
   if (!isEditMode.value || !entry.blocks.length) return;
   const offset = resolvePasteOffset(entry.blocks, entry.source);
   const uuidMap = new Map<string, string>();
+  const embedUuidMap = new Map<string, string>();
   const created: string[] = [];
   entry.blocks.forEach((block) => {
     const uuid = generateBlockUuid();
     uuidMap.set(block.uuid, uuid);
     created.push(uuid);
     const item = buildPastedItem(block, uuid, offset);
+    remapEmbedUuids(item.config, embedUuidMap);
     state.items.push(item);
     bringToTop(uuid);
   });
   linkPastedPairs(entry.links, uuidMap);
   copyPastedAssets(entry.blocks, uuidMap, entry.source);
+  copyEmbedAssets(embedUuidMap, entry.source);
   state.selectedIds = new Set(created);
   recomputeMasks();
 };

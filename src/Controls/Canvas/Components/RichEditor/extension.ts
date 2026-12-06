@@ -39,6 +39,7 @@ import {
   vueComponentNodeView,
 } from './extensions/vue-component.ts';
 import { atomBlockKeyboard } from './extensions/atom-block-keyboard.ts';
+import { embedCopySourcePlugin, embedPasteRule } from './extensions/embed-paste.ts';
 import { mentionNode, type MentionPayload } from './extensions/mention.ts';
 import { generateBlockUuid } from '../../../../utils/blockUuid.ts';
 import { defineBlockquote } from 'prosekit/extensions/blockquote';
@@ -222,6 +223,8 @@ export function defineExtension() {
     highlightKeymap,
     vueComponentNode,
     vueComponentNodeView,
+    embedPasteRule,
+    embedCopySourcePlugin,
     atomBlockKeyboard,
     customCommands,
   );
