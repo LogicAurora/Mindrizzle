@@ -8,7 +8,8 @@ arch=('x86_64' 'aarch64')
 url='https://github.com/LogicAurora/Mindrizzle'
 license=('GPL-3.0-only')
 depends=('webkit2gtk-4.1' 'gtk3' 'hicolor-icon-theme' 'shared-mime-info')
-makedepends=('rust' 'bun')
+# clang：libspa-sys 的 bindgen 需要 libclang；pipewire：提供 libpipewire-0.3.pc
+makedepends=('rust' 'bun' 'clang' 'pipewire')
 # ring 的汇编走 cc 编译，Arch 默认的 -flto 会产生 rust-lld 无法链接的 GCC 位码
 options=('!lto' '!debug')
 install="$pkgname.install"

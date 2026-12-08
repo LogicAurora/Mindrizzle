@@ -151,6 +151,8 @@ const SELECTED_Z_BASE = Z_LAYER.selectedBlock;
 - 编辑器链路（ProseKit + highlight.js + KaTeX）保持懒加载：新增路由沿用 `() => import()`，新增重型依赖同步 `canvasComponents.ts` 的 `defineAsyncComponent`。
 - `optimizeDeps.entries` 已覆盖 `index.html` 与 `src/**/*.{vue,ts}`，勿删；否则 dev 首次进 `/editor` 会触发依赖重优化整页 reload。
 - 模板里自动导入的 Vuetify 组件扫不到，dev 首次进入某懒加载页面仍会有一次 optimize + reload，属正常现象。
+- 截屏走 `xcap`：Linux 构建机需 `libpipewire-0.3`（`libspa-sys` 的 pkg-config 依赖）与 libclang（bindgen），macOS/Windows 无此要求。
+- `xcap::Monitor` 在 Windows 上内含 `HMONITOR` 原始指针，既非 `Send` 也非 `Sync`，不能借用给 `thread::scope`，多显示器截图要在各线程内按 id 重新枚举。
 
 ## 验证清单
 

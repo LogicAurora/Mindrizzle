@@ -380,7 +380,9 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm
+          # libpipewire-0.3-dev 是 xcap 截屏（Wayland）的 pkg-config 依赖，libclang-dev 供 bindgen 使用
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm \
+            libpipewire-0.3-dev libclang-dev
 
       - uses: oven-sh/setup-bun@v2
         with:

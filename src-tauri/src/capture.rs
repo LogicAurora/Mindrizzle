@@ -216,14 +216,18 @@ pub(crate) async fn start_from_shortcut(app: AppHandle) {
 }
 
 fn capture_monitors() -> Result<Vec<(MonitorFrame, RgbaImage)>, String> {
-    let monitors = Monitor::all().map_err(|error| error.to_string())?;
-    if monitors.is_empty() {
+    let monitor_ids = Monitor::all()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .map(|monitor| monitor.id().map_err(|error| error.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    if monitor_ids.is_empty() {
         return Err("没有检测到可截图的显示器".into());
     }
     std::thread::scope(|scope| {
-        let workers = monitors
-            .iter()
-            .map(|monitor| scope.spawn(move || capture_monitor(monitor)))
+        let workers = monitor_ids
+            .into_iter()
+            .map(|id| scope.spawn(move || capture_monitor_by_id(id)))
             .collect::<Vec<_>>();
         workers
             .into_iter()
@@ -234,6 +238,17 @@ fn capture_monitors() -> Result<Vec<(MonitorFrame, RgbaImage)>, String> {
             })
             .collect::<Result<Vec<_>, String>>()
     })
+}
+
+// xcap 的 Monitor 在 Windows 上内含 HMONITOR 原始指针，既非 Send 也非 Sync，不能跨线程传递，
+// 所以各线程按 id 自行枚举一次显示器，只按 id 做匹配
+fn capture_monitor_by_id(id: u32) -> Result<(MonitorFrame, RgbaImage), String> {
+    let monitors = Monitor::all().map_err(|error| error.to_string())?;
+    let monitor = monitors
+        .iter()
+        .find(|monitor| monitor.id().ok() == Some(id))
+        .ok_or_else(|| format!("显示器 {id} 已断开"))?;
+    capture_monitor(monitor)
 }
 
 fn capture_monitor(monitor: &Monitor) -> Result<(MonitorFrame, RgbaImage), String> {
