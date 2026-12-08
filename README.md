@@ -172,8 +172,6 @@ cd src-tauri && cargo test
 packaging/arch/build-local.sh
 ```
 
-本机只装了 rustup 时 makepkg 认不出 `rust` 依赖，需要 `MAKEPKG_EXTRA_ARGS=--nodeps`；产物落在 `target/arch/`。
-
 Arch 包不能用应用内更新：updater 靠 tauri bundler 写进二进制的 bundle 标记挑安装器，makepkg 装的是裸二进制，更新面板会提示改用 `pacman -Syu`。
 
 ## 项目结构

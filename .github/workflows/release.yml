@@ -428,10 +428,12 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Install build deps
+        # clang/pipewire 对应 PKGBUILD 的 makedepends（libclang 供 bindgen，libpipewire-0.3.pc 供 xcap），漏装会让 makepkg 以退码 8 退出
         run: |
           pacman -Syu --noconfirm --needed \
             git nodejs rust bun sudo github-cli \
-            webkit2gtk-4.1 gtk3 hicolor-icon-theme shared-mime-info
+            webkit2gtk-4.1 gtk3 hicolor-icon-theme shared-mime-info \
+            clang pipewire
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
 
