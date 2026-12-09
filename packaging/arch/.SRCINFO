@@ -1,6 +1,6 @@
 pkgbase = mindrizzle
 	pkgdesc = 把想法放上无限画布
-	pkgver = 0.0.1.alpha.5
+	pkgver = 0.0.1.alpha.6
 	pkgrel = 1
 	url = https://github.com/LogicAurora/Mindrizzle
 	install = mindrizzle.install
@@ -17,7 +17,7 @@ pkgbase = mindrizzle
 	depends = shared-mime-info
 	options = !lto
 	options = !debug
-	source = Mindrizzle-0.0.1.alpha.5.tar.gz
+	source = Mindrizzle-0.0.1.alpha.6.tar.gz
 	sha256sums = SKIP
 
 pkgname = mindrizzle

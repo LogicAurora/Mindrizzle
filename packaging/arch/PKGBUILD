@@ -1,7 +1,7 @@
 # Maintainer: LogicAurora <noreply@github.com>
 pkgname=mindrizzle
 _pkgname=Mindrizzle
-pkgver=0.0.1.alpha.5
+pkgver=0.0.1.alpha.6
 pkgrel=1
 pkgdesc='把想法放上无限画布'
 arch=('x86_64' 'aarch64')
