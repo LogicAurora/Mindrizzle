@@ -380,9 +380,16 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          # libpipewire-0.3-dev 是 xcap 截屏（Wayland）的 pkg-config 依赖，libclang-dev 供 bindgen 使用
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm \
-            libpipewire-0.3-dev libclang-dev
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm \
+            libpipewire-0.3-dev \
+            libspa-0.2-dev \
+            libclang-dev \
+            pkg-config
 
       - name: Provide SPA headers for libspa
         if: matrix.platform == 'ubuntu-22.04'
@@ -390,15 +397,20 @@ jobs:
           SPA_VERSION: '0.3.65'
         run: |
           set -euo pipefail
-          # libspa 0.10 按 pipewire >= 0.3.65 的 SPA 头文件生成绑定（spa_video_info_raw 的
-          # flags/modifier 与内联函数），jammy 自带的 0.3.48 会让 libspa 编译失败；
-          # 只补头文件、运行库仍用系统版本，避免抬高 deb/AppImage 的最低依赖
-          curl -fsSL "https://github.com/PipeWire/pipewire/archive/refs/tags/${SPA_VERSION}.tar.gz" \
+
+          curl -fsSL \
+            "https://github.com/PipeWire/pipewire/archive/refs/tags/${SPA_VERSION}.tar.gz" \
             | tar xz -C "$RUNNER_TEMP"
+
+          PIPEWIRE_INCLUDE="/usr/include/pipewire-0.3"
           SPA_INCLUDE="$RUNNER_TEMP/pipewire-${SPA_VERSION}/spa/include"
+
+          test -f "$SPA_INCLUDE/spa/support/plugin.h"
+
           {
-            echo "SYSTEM_DEPS_LIBPIPEWIRE_INCLUDE=/usr/include/pipewire-0.3"
+            echo "SYSTEM_DEPS_LIBPIPEWIRE_INCLUDE=$PIPEWIRE_INCLUDE"
             echo "SYSTEM_DEPS_LIBSPA_INCLUDE=$SPA_INCLUDE"
+            echo "BINDGEN_EXTRA_CLANG_ARGS=-I$PIPEWIRE_INCLUDE -I$SPA_INCLUDE"
           } >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
