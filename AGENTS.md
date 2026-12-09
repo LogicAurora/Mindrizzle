@@ -137,7 +137,6 @@ const SELECTED_Z_BASE = Z_LAYER.selectedBlock;
 ### 交互语义
 
 - 选中与聚焦只由点击/框选决定，悬停只切换浮层归属（`hoveredUuid`），不要随手改选中或抢焦点。
-- 移动端锁水平（`x` 恒 0、宽贴画布）并纵向堆叠；桌面端按视口宽瀑布流平铺。改动布局后同步 `arranged` 与移动端堆叠平移。
 - 「拖组件入富文本块」时，块完全可见则只滚块内内容，块未完全显示才平移画布（commit 767ea68 的既有规则，**不要**改成画布优先）。
 - `useBlockDrag` 的段落拖拽路径不要改：块内滚动与画布平移并存是既定行为。
 - 拖拽/框选松手后浏览器会补发 `click`，用 `dragJustFinished` / `justFinishedSelection` 吞掉，避免拖拽结果被点击语义覆盖。
@@ -151,13 +150,13 @@ const SELECTED_Z_BASE = Z_LAYER.selectedBlock;
 - 编辑器链路（ProseKit + highlight.js + KaTeX）保持懒加载：新增路由沿用 `() => import()`，新增重型依赖同步 `canvasComponents.ts` 的 `defineAsyncComponent`。
 - `optimizeDeps.entries` 已覆盖 `index.html` 与 `src/**/*.{vue,ts}`，勿删；否则 dev 首次进 `/editor` 会触发依赖重优化整页 reload。
 - 模板里自动导入的 Vuetify 组件扫不到，dev 首次进入某懒加载页面仍会有一次 optimize + reload，属正常现象。
-- 截屏走 `xcap`：Linux 构建机需 `libpipewire-0.3`（`libspa-sys` 的 pkg-config 依赖）与 libclang（bindgen），macOS/Windows 无此要求。
+- 截屏走 `xcap`：Linux 构建机需 `libpipewire-0.3`（`libspa-sys` 的 pkg-config 依赖）与 libclang（bindgen），且 SPA 头文件须 ≥ 0.3.65（libspa 0.10 按新结构生成绑定，Ubuntu 22.04 自带的 0.3.48 会编译失败；CI 通过 `SYSTEM_DEPS_*_INCLUDE` 指向 0.3.65 头文件），macOS/Windows 无此要求。
 - `xcap::Monitor` 在 Windows 上内含 `HMONITOR` 原始指针，既非 `Send` 也非 `Sync`，不能借用给 `thread::scope`，多显示器截图要在各线程内按 id 重新枚举。
 
 ## 验证清单
 
 1. `bunx tsc --noEmit`：应零报错。
-2. 改动画布/编辑器交互后，用内置浏览器实操一遍：拖块、拖组件入富文本、缩放手柄、框选、右键平移、切换缩放（0.5 / 1 / 2 / 3）、切移动端模拟。
+2. 改动画布/编辑器交互后，用内置浏览器实操一遍：拖块、拖组件入富文本、缩放手柄、框选、右键平移、切换缩放（0.5 / 1 / 2 / 3）。
 3. 改动 Rust 侧跑 `cargo check`；改动打包逻辑跑 `cargo test`（`mdr_file_tar` / `mdr_file_cache` 的模块文档里有 `no_run` doctest，精简文档时不要删掉示例代码块）。
 4. 浏览器自动化注意：`page.mouse` 在此内置浏览器里坐标不可靠（事件根本送不进页面），用 `elementFromPoint` / `dispatchEvent` 合成事件；`onCustomDragMove` 有 `isTrusted` 过滤，**块拖拽无法用合成事件验证**（框选/缩放/选中可以）。更关键：该页面里 **rAF 与 ResizeObserver 完全不派发**（`visibilityState` 仍为 `visible`），凡依赖 rAF/RO 的行为（滚动条补测、autoHeight 报高、Vue transition）都观测不到，**别把它当成 bug**——只能用同步路径或 `getBoundingClientRect` 强制布局验证。
 5. 缩放相关验证需等 vite 依赖优化完成后再交互，否则整页 reload 会丢掉状态。

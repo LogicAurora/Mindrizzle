@@ -384,6 +384,23 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm \
             libpipewire-0.3-dev libclang-dev
 
+      - name: Provide SPA headers for libspa
+        if: matrix.platform == 'ubuntu-22.04'
+        env:
+          SPA_VERSION: '0.3.65'
+        run: |
+          set -euo pipefail
+          # libspa 0.10 按 pipewire >= 0.3.65 的 SPA 头文件生成绑定（spa_video_info_raw 的
+          # flags/modifier 与内联函数），jammy 自带的 0.3.48 会让 libspa 编译失败；
+          # 只补头文件、运行库仍用系统版本，避免抬高 deb/AppImage 的最低依赖
+          curl -fsSL "https://github.com/PipeWire/pipewire/archive/refs/tags/${SPA_VERSION}.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP"
+          SPA_INCLUDE="$RUNNER_TEMP/pipewire-${SPA_VERSION}/spa/include"
+          {
+            echo "SYSTEM_DEPS_LIBPIPEWIRE_INCLUDE=/usr/include/pipewire-0.3"
+            echo "SYSTEM_DEPS_LIBSPA_INCLUDE=$SPA_INCLUDE"
+          } >> "$GITHUB_ENV"
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
