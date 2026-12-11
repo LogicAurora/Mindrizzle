@@ -37,7 +37,16 @@
       </v-menu>
     </Teleport>
 
-    <MdrCanvas class="editor-wrapper" ref="MdrCRef" />
+    <MdrCanvas ref="MdrCRef" />
+    <CanvasStatusBar
+      :interaction-state="interactionState"
+      :is-edit-mode="isEditMode"
+      :selected-count="selectionCount"
+      :annotation-tool="annotationTool"
+      :is-dropping-into-rich-text="isDroppingIntoRichText"
+      :block-hint="selectedBlockHint?.text ?? null"
+      :block-hint-icon="selectedBlockHint?.icon ?? null"
+    />
     <CanvasSideToolbar
       :is-edit-mode="isEditMode"
       :can-delete="canOperateSelection"
@@ -124,6 +133,9 @@ import { listen } from '@tauri-apps/api/event';
 import { error as logError } from '@tauri-apps/plugin-log';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import MdrCanvas from '../Controls/Canvas/Core/MdrCanvas.vue';
+import CanvasStatusBar from '../Controls/Canvas/CanvasStatusBar.vue';
+import type { CanvasInteractionState } from '../Controls/Canvas/Core/canvasInteractionState.ts';
+import type { AnnotationTool } from '../Controls/Canvas/Core/annotationModel.ts';
 import AddBlockPicker from '../Controls/Canvas/AddBlockPicker.vue';
 import ExportNoteDialog from '../Controls/ExportNoteDialog.vue';
 import CanvasSideToolbar from '../Controls/Canvas/CanvasToolbar.vue';
@@ -153,6 +165,13 @@ const MdrCRef = ref<InstanceType<typeof MdrCanvas> | null>();
 const isEditMode = computed(() => MdrCRef.value?.isEditMode ?? false);
 const zoom = computed(() => MdrCRef.value?.zoom ?? 1);
 const hasSelection = computed(() => (MdrCRef.value?.state.selectedIds.size ?? 0) > 0);
+const selectionCount = computed(() => MdrCRef.value?.state.selectedIds.size ?? 0);
+const interactionState = computed<CanvasInteractionState>(
+  () => MdrCRef.value?.interactionState ?? 'idle',
+);
+const annotationTool = computed<AnnotationTool>(() => MdrCRef.value?.annotationTool ?? 'pen');
+const isDroppingIntoRichText = computed(() => MdrCRef.value?.isDroppingIntoRichText ?? false);
+const selectedBlockHint = computed(() => MdrCRef.value?.selectedBlockHint ?? null);
 const canOperateSelection = computed(() => isEditMode.value && hasSelection.value);
 
 const annotationMode = computed(() => MdrCRef.value?.isAnnotationMode ?? false);

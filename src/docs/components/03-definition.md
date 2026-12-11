@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-11-08 -->
+<!-- 最后验证: 2026-12-11 -->
 
 # 03 块定义
 
@@ -18,6 +18,7 @@
 | `defaultConfig` / `defaultSize`          | 是   | 新块初始配置与尺寸                                                  |
 | `constraints`                            | 否   | 尺寸约束，缺省走画布默认值                                          |
 | `titleOf` / `iconOf`                     | 否   | 按 config 动态取标题/图标                                           |
+| `statusHintOf`                           | 否   | `(config, env) => string`，单选该块时编辑器底部状态条的提示语       |
 | `widthChangableOf` / `heightChangableOf` | 否   | `(config, env) => boolean`，`env` 含 `isReadOnly`                   |
 | `snapshot`                               | 否   | 视口外显示什么，默认 `'html'`，见 [04 生命周期](04-lifecycle.md)    |
 | `settings`                               | 否   | 嵌入富文本时的设置面板组件（props + `update` 事件），块与插入块共用 |
@@ -58,6 +59,14 @@ iconOf: (config) => (config.kind === 'alert' ? mdiAlert : mdiNote),
 ```
 
 不写就用静态的 `title` / `icon`。
+
+## 状态条提示
+
+块被单选时，编辑器底部状态条会显示 `statusHintOf` 返回的短句（一行以内为宜）。不写则用通用提示。
+
+```ts
+statusHintOf: () => '双击编辑单元格',
+```
 
 ## 进富文本
 

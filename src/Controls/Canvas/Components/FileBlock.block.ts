@@ -22,6 +22,7 @@ export default defineBlock<FileBlockConfig>({
   constraints: FILE_BLOCK_CONSTRAINTS,
   defaultConfig: () => ({ path: '', name: '', mime: '', size: 0 }),
   defaultSize: { w: 300, h: 180 },
+  statusHintOf: () => '点击选择文件',
   settings: FileSettings,
   embed: {
     nodeName: 'FileBlock',

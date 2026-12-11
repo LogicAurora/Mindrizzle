@@ -86,6 +86,8 @@ export interface BlockDefinition<
   /** 拖拽栏标题/图标可随 config 变化，缺省用 title/icon */
   titleOf?: (config: TConfig) => string;
   iconOf?: (config: TConfig) => string;
+  /** 状态条提示：选中该块时的短句，缺省走通用提示 */
+  statusHintOf?: (config: TConfig, env: BlockEnv) => string | null;
   widthChangableOf?: (config: TConfig, env: BlockEnv) => boolean;
   heightChangableOf?: (config: TConfig, env: BlockEnv) => boolean;
   /** 块主体组件：用 useBlockContext() 取 ctx，用 <BlockSettings> 写设置面板 */

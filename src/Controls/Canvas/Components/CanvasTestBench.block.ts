@@ -16,6 +16,7 @@ export default defineBlock<TestBenchConfig>({
   constraints: TEST_BENCH_CONSTRAINTS,
   defaultConfig: () => ({ counter: 0, note: '', showViewport: true }),
   defaultSize: { w: 420, h: 360 },
+  statusHintOf: (config) => (config.note ? `备注：${config.note}` : '开发调试用'),
   // 拖拽栏标题跟着配置走，用来目视确认 titleOf 生效
   titleOf: (config) => (config.note ? `测试台 : ${config.note}` : '测试台'),
 });

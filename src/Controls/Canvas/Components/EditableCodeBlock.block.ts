@@ -18,6 +18,7 @@ export default defineBlock<CodeBlockConfig>({
     language: 'javascript',
   }),
   defaultSize: { w: 400, h: 250 },
+  statusHintOf: () => '编辑代码，可切换语言',
   embed: {
     nodeName: 'CodeBlock',
     component: CodeBlockEmbed,

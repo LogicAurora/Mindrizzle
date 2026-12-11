@@ -272,6 +272,7 @@ import type {
 } from './canvasComponentControllers.ts';
 import type { MdrCanvasComponentShellProps } from './MdrCanvasComponentBase.types.ts';
 import type { ResizeConstraints } from '../Registry/resizeConstraints.ts';
+import type { CanvasInteractionState } from './canvasInteractionState.ts';
 import { Z_LAYER } from './zIndex.ts';
 import AnnotationLayer from './AnnotationLayer.vue';
 import AnnotationToolbar from '../AnnotationToolbar.vue';
@@ -1335,6 +1336,30 @@ const richTextDropTargetStyle = computed<CSSProperties>(() => {
     height: `${roundToPx(layout.h) + 8}px`,
   };
 });
+// #region 交互会话派生状态
+// 状态条只读消费：优先级与用户感知一致，批注模式压过一切，拖块次之
+const interactionState = computed<CanvasInteractionState>(() => {
+  if (isAnnotationMode.value) return 'annotation';
+  if (customDrag.active) return 'dragging';
+  if (isResizing.value) return 'resizing';
+  if (selectionState.active) return 'selecting';
+  if (isPanning.value) return 'panning';
+  return 'idle';
+});
+const isDroppingIntoRichText = computed(() => richTextDrop.value !== null);
+
+// 单选时让块自定义状态条提示，块可获得 config，多选/只读不掺入
+const selectedBlockHint = computed<{ text: string; icon: string } | null>(() => {
+  if (!isEditMode.value || state.selectedIds.size !== 1) return null;
+  const id = state.selectedIds.values().next().value;
+  const item = id ? state.items.find((entry) => entry.uuid === id) : undefined;
+  const definition = item ? blockDefinitionOf(item.component) : undefined;
+  if (!item || !definition?.statusHintOf) return null;
+  const text = definition.statusHintOf(item.config, blockEnvOf());
+  return text ? { text, icon: definition.iconOf?.(item.config) ?? definition.icon } : null;
+});
+// #endregion 交互会话派生状态
+
 let customDragGroup: Record<string, { x: number; y: number }> = {};
 // 逐帧遍历 state.items 会随块数卡顿，所以会话开始时缓存被拖块引用
 let customDragItems = new Map<string, CanvasItem>();
@@ -2479,6 +2504,8 @@ interface ResizeSession {
   panStartY: number;
 }
 let resizeSession: ResizeSession | null = null;
+// resizeSession 是普通变量不参与响应式，状态条另用标志位跟踪
+const isResizing = ref(false);
 
 // 自动滚动会让被拖块偏离鼠标，所以按基准矩形 + 相对起始 pan 位移补偿：被拖边钉屏、锚定边随画布滚
 const applyPanCorrection = (
@@ -2752,6 +2779,7 @@ const onResizeStart = (item: CanvasItem, handle: string) => {
     panStartX: pan.x,
     panStartY: pan.y,
   };
+  isResizing.value = true;
 };
 
 // resize 到视口边缘时启动 autoPan（startAutoPan 幂等）
@@ -2779,6 +2807,7 @@ const onResizeStop = (item: CanvasItem, x: number, y: number, w: number, h: numb
     markLayoutDirty();
   }
   resizeSession = null;
+  isResizing.value = false;
   pruneDetachedLinks();
   recomputeMasks();
 };
@@ -4942,6 +4971,9 @@ defineExpose({
   zoom,
   buildExportSnapshot,
   isPanning,
+  interactionState,
+  isDroppingIntoRichText,
+  selectedBlockHint,
   canvasStyle,
   containerStyle,
   selectionBoxStyle,

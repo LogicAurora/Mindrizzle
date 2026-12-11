@@ -23,6 +23,7 @@ export default defineBlock<ImageBlockConfig>({
     autoSize: false,
   }),
   defaultSize: { w: 360, h: 240 },
+  statusHintOf: () => '点击设置更换图片',
   widthChangableOf: (config) => config.autoSize !== true,
   heightChangableOf: (config) => config.autoSize !== true,
   settings: ImageSettings,

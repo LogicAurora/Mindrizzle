@@ -22,6 +22,7 @@ export default defineBlock<LinkBlockConfig>({
     imageUrl: '',
   }),
   defaultSize: { w: 320, h: 170 },
+  statusHintOf: () => '粘贴网址生成链接',
   // 拖拽栏显示站点名比 url 更好认
   titleOf: (config) => (config.siteName ? `链接 : ${config.siteName}` : '链接'),
   settings: LinkSettings,

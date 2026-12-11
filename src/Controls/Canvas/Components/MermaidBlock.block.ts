@@ -20,6 +20,7 @@ export default defineBlock<MermaidBlockConfig>({
     code: 'graph TD\n  A[开始] --> B[结束]',
   }),
   defaultSize: { w: 480, h: 320 },
+  statusHintOf: () => '编辑 Mermaid 代码',
   snapshot: (config, root) => {
     const svg = root?.querySelector('.mermaid-preview svg')?.outerHTML;
     if (svg) return `<div style="${SNAPSHOT_STYLE}">${svg}</div>`;

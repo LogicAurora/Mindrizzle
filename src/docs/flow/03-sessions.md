@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-01 -->
+<!-- 最后验证: 2026-12-11 -->
 
 # 03 交互会话状态机（MdrCanvas 内部）
 
@@ -109,6 +109,15 @@ flowchart TD
 >
 > 贴边速度来自 `lastMouse`，它只接受可信指针事件：缩放下 hover 转发会派发布局坐标的合成 `pointermove`，
 > 混入后贴边方向与速度都会错（详见 04 图 4.1 的说明）。
+
+## 派生交互状态（状态条）
+
+`MdrCanvas` 额外把上面五个会话汇总成只读的 `interactionState`（`annotation | dragging | resizing | selecting | panning | idle`），
+只供 `Editor.vue` 底部的 `CanvasStatusBar` 渲染提示，不参与任何守卫或会话判定。
+
+- 优先级：批注模式 > 拖块 > 缩放 > 框选 > 平移 > 待机。
+- `resizeSession` 是普通变量、不带响应式，所以另设 `isResizing` 标志位给状态条用，在 `onResizeStart` / `onResizeStop` 成对切换。
+- 单选块时状态条追加块自定义的 `statusHintOf`（见 [../components/03-definition](../components/03-definition.md)），缺省走通用提示。
 
 ## abortSessions
 

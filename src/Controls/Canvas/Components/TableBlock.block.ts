@@ -39,6 +39,7 @@ export default defineBlock<TableBlockConfig>({
     merges: [],
   }),
   defaultSize: { w: 420, h: 240 },
+  statusHintOf: () => '双击编辑单元格',
   // 高度跟行数同步时不能再手动拉高度，否则两边互相覆盖
   heightChangableOf: (config) => config.fitHeight !== true,
   settings: TableSettings,

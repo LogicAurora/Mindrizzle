@@ -17,6 +17,7 @@ export default defineBlock<RichTextConfig>({
   defaultSize: { w: 400, h: 300 },
   // 高度由内容驱动，联结传播不能改它
   heightChangableOf: (config) => config.autoHeight !== true,
+  statusHintOf: () => '输入文字，支持拖入组件',
   acceptsDrop: true,
   kind: 'raw',
   // 自带壳的块不能包异步组件：画布要直接拿到它的 expose（commands / saveConfig）
