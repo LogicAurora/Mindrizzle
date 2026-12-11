@@ -734,8 +734,7 @@ const mouseScreen = ref({ x: -9999, y: -9999 });
 
 const updateMousePos = (e: MouseEvent | PointerEvent) => {
   // hover 转发与 hideAllBlockHandles 的伪 pointermove 分别带布局坐标与 -9999，混进 lastMouse 会让贴边判定反向且速度拉满
-  if (!e.isTrusted || (e.type === 'pointermove' && (e as PointerEvent).pointerType === 'mouse'))
-    return;
+  if (!e.isTrusted) return;
   const target = e.target as HTMLElement;
   const isCanvasTarget = target.closest?.('.canvas-container') === canvasContainerRef.value;
   const hasActivePointerSession =
@@ -4323,7 +4322,12 @@ const applyVirtualTask = (
       isBlockNearViewport(task.item, true)
     )
       return false;
-    virtualSnapshots.value[task.id] = virtualizeBlock(task.item);
+    try {
+      virtualSnapshots.value[task.id] = virtualizeBlock(task.item);
+    } catch (cause) {
+      if (isTauri()) void logError(`虚拟化块失败（${task.id}）：${getErrorMessage(cause)}`);
+      return false;
+    }
   }
   triggerRef(virtualSnapshots);
   restoreScrollsSoon([task.id]);

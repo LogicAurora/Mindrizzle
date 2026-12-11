@@ -74,10 +74,10 @@ export default defineConfig(async () => ({
     target: 'esnext',
     rollupOptions: {
       input: {
-        main: path.resolve(__dirname, 'index.html'),
-        capture: path.resolve(__dirname, 'capture.html'),
-        float: path.resolve(__dirname, 'float.html'),
-        floatMenu: path.resolve(__dirname, 'float-menu.html'),
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        capture: path.resolve(import.meta.dirname, 'capture.html'),
+        float: path.resolve(import.meta.dirname, 'float.html'),
+        floatMenu: path.resolve(import.meta.dirname, 'float-menu.html'),
       },
     },
   },

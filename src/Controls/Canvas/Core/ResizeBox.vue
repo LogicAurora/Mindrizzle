@@ -14,6 +14,7 @@ interface Rect {
 
 interface ResizeSession {
   handle: string;
+  pointerId: number;
   startClientX: number;
   startClientY: number;
   startRect: Rect;
@@ -143,7 +144,7 @@ const computeRect = (s: ResizeSession, dx: number, dy: number): Rect => {
 };
 
 const onMove = (e: PointerEvent) => {
-  if (!session) return;
+  if (!session || !e.isTrusted || e.pointerId !== session.pointerId) return;
   // .canvas 用 zoom，所以鼠标位移需除以 zoom
   const rect = computeRect(
     session,
@@ -154,8 +155,8 @@ const onMove = (e: PointerEvent) => {
   emit('resizing', rect.x, rect.y, rect.w, rect.h);
 };
 
-const onUp = () => {
-  if (!session) return;
+const onUp = (e: PointerEvent) => {
+  if (!session || e.pointerId !== session.pointerId) return;
   const rect = session.lastRect;
   cleanup();
   emit('resizestop', rect.x, rect.y, rect.w, rect.h);
@@ -164,9 +165,10 @@ const onUp = () => {
 
 // 触屏不会补发可用的 mousemove，所以拖拽全程走 pointer 事件（鼠标同样派发 pointer）
 const onHandleDown = (handle: string, e: PointerEvent) => {
-  if (props.disabled || e.button !== 0 || !e.isPrimary) return;
+  if (!e.isTrusted || props.disabled || e.button !== 0 || !e.isPrimary) return;
   session = {
     handle,
+    pointerId: e.pointerId,
     startClientX: e.clientX,
     startClientY: e.clientY,
     startRect: { x: props.x, y: props.y, w: props.w, h: props.h },

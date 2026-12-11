@@ -307,7 +307,7 @@ const ResizableContainer = defineComponent({
       const minH = props.minHeight !== null ? props.minHeight : -Infinity;
 
       const onPointerMove = (ev: PointerEvent) => {
-        if (ev.pointerId !== e.pointerId) return;
+        if (!ev.isTrusted || ev.pointerId !== e.pointerId) return;
         ev.preventDefault();
         let newWidth = startWidth + viewportToLayout(scaleEl, ev.clientX - startX);
         let newHeight = startHeight + viewportToLayout(scaleEl, ev.clientY - startY);
@@ -354,7 +354,7 @@ const ResizableContainer = defineComponent({
         ghost.style.top = `${ev.clientY + 12}px`;
       };
       const onPointerMove = (ev: PointerEvent) => {
-        if (ev.pointerId !== event.pointerId) return;
+        if (!ev.isTrusted || ev.pointerId !== event.pointerId) return;
         placeGhost(ev);
       };
       const finish = (ev: PointerEvent) => {
