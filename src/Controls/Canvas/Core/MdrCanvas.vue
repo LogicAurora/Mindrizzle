@@ -17,6 +17,7 @@
       :class="{ panning: isPanning }"
       :style="canvasStyle"
       :data-layout-version="layoutVersion"
+      spellcheck="false"
       ref="canvasRef"
     >
       <!-- SVG 在非整数坐标下光栅化易断续，所以用 HTML 色条渲染 -->
@@ -244,6 +245,8 @@ import {
   type CSSProperties,
 } from 'vue';
 
+import 'excalifont/style.css';
+import '@proj-airi/font-xiaolai/index.css';
 import { mdiPaperclip, mdiArrowUp } from '@mdi/js';
 import {
   CANVAS_COMPONENTS,
@@ -5051,6 +5054,17 @@ defineExpose({
   height: 100%;
   overflow: visible;
   cursor: grab;
+}
+
+.canvas,
+.canvas :deep(*) {
+  font-family: 'Excalifont', 'Xiaolai SC', 'Noto Sans SC', sans-serif !important;
+}
+
+.canvas :deep(.cm-editor),
+.canvas :deep(.cm-editor *) {
+  font-family:
+    'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', 'Courier New', monospace !important;
 }
 
 .canvas-floating-layer {

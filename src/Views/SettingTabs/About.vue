@@ -70,6 +70,8 @@ const openSourceProjects = [
   { name: 'ProseMirror', url: 'https://github.com/ProseMirror/prosemirror' },
   { name: 'KaTeX', url: 'https://github.com/KaTeX/KaTeX' },
   { name: 'highlight.js', url: 'https://github.com/highlightjs/highlight.js' },
+  { name: 'Excalifont', url: 'https://github.com/excalidraw/excalidraw' },
+  { name: '小赖字体', url: 'https://github.com/lxgw/kose-font' },
 ];
 
 const diagnosticText = computed(() =>
@@ -260,6 +262,39 @@ function openDeveloperTab() {
           <span>{{ project.name }}</span>
         </a>
       </v-infinite-carousel>
+      <div class="font-credits">
+        <p>画布、批注与富文本使用以下字体：</p>
+        <p>
+          <a
+            href="https://github.com/excalidraw/excalidraw"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Excalifont
+          </a>
+          — Copyright © 2024 Excalidraw · SIL Open Font License 1.1 ·
+          <a
+            href="https://github.com/LogicAurora/Mindrizzle/blob/main/license/Excalifont/OFL.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            许可证
+          </a>
+        </p>
+        <p>
+          <a href="https://github.com/lxgw/kose-font" target="_blank" rel="noopener noreferrer">
+            小赖字体
+          </a>
+          — Copyright © 2020–2024 LXGW；Copyright © 2014 Nozomi Seto · SIL Open Font License 1.1 ·
+          <a
+            href="https://github.com/LogicAurora/Mindrizzle/blob/main/license/%E5%B0%8F%E8%B5%96%E5%AD%97%E4%BD%93/OFL.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            许可证
+          </a>
+        </p>
+      </div>
     </section>
 
     <!-- 版权 -->
@@ -592,6 +627,23 @@ function openDeveloperTab() {
 }
 .keyword:hover {
   opacity: 1;
+}
+
+.font-credits {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  color: rgba(var(--v-theme-on-surface), 0.65);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.font-credits p {
+  margin: 0;
+}
+
+.font-credits a {
+  color: rgb(var(--v-theme-primary));
 }
 
 .separator {

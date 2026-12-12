@@ -207,6 +207,11 @@ Arch 包不能用应用内更新：updater 靠 tauri bundler 写进二进制的 
 
 Mindrizzle 采用 [GNU General Public License v3.0](LICENSE)（SPDX：`GPL-3.0-only`）。
 
+画布、批注与富文本使用以下字体：
+
+- [Excalifont](https://github.com/excalidraw/excalidraw)：Copyright © 2024 Excalidraw，采用 [SIL Open Font License 1.1](license/Excalifont/OFL.txt)。
+- [小赖字体](https://github.com/lxgw/kose-font)：Copyright © 2020–2024 LXGW、Copyright © 2014 Nozomi Seto，采用 [SIL Open Font License 1.1](license/小赖字体/OFL.txt)。
+
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FLogicAurora%2FMindrizzle.svg?type=large&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2FLogicAurora%2FMindrizzle?ref=badge_large&issueType=license)
 
 <h2 align="center">贡献者</h2>

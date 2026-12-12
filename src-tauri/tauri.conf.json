@@ -118,6 +118,8 @@
       }
     ],
     "resources": {
+      "../license/Excalifont/OFL.txt": "license/Excalifont/OFL.txt",
+      "../license/小赖字体/OFL.txt": "license/小赖字体/OFL.txt",
       "icons/mimetypes/mdrf.ico": "mdrf.ico"
     },
     "windows": {

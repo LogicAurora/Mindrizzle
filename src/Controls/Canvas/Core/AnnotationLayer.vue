@@ -36,6 +36,7 @@
       v-if="editingItem"
       :ref="setEditorRef"
       class="annotation-text-editor"
+      spellcheck="false"
       :style="editorStyle"
       :value="editingText"
       placeholder="输入文本"
@@ -532,7 +533,7 @@ onUnmounted(() => {
   outline: none;
   background: rgb(var(--v-theme-surface));
   color: var(--annotation-color, rgb(var(--v-theme-error)));
-  font-family: inherit;
+  font-family: 'Excalifont', 'Xiaolai SC', 'Noto Sans SC', sans-serif;
   line-height: 1.4;
   resize: none;
   overflow: hidden;
