@@ -298,8 +298,6 @@ const DRAWER_SETTLE_DURATION = 260;
 // 工具栏主行 compact 密度下的实际高度（height 64 - 16）
 const TOOLBAR_ROW_HEIGHT = 48;
 const TOOLBAR_TABS_HEIGHT = 36;
-// 设置页页头的固定高度，与 Settings.vue 的 .settings-page-heading 保持一致；高度恒定才能让切 tab 只动文字不动布局
-const TOOLBAR_PAGE_HEADER_HEIGHT = 32;
 // extensionHeight 会被 compact 密度减 8，补回来才能得到 36px 的 tab 行
 const TOOLBAR_EXTENSION_HEIGHT = TOOLBAR_TABS_HEIGHT + 8;
 
@@ -357,14 +355,11 @@ const titleRollName = computed(() =>
   titleRollDirection.value === 'top-down' ? 'title-roll-down' : 'title-roll-up',
 );
 
-// 页面把页头与 tab 行 teleport 进工具栏后工具栏会变高，页面高度得按同一个值算
+// 设置页把 tab 行 teleport 进工具栏后工具栏会变高，页面高度得按同一个值算
 const hasToolbarTabs = computed(() => currentRoute.meta.toolbarTabs === true);
-const toolbarExtensionHeight = computed(
-  () => TOOLBAR_EXTENSION_HEIGHT + (hasToolbarTabs.value ? TOOLBAR_PAGE_HEADER_HEIGHT : 0),
-);
+const toolbarExtensionHeight = computed(() => TOOLBAR_EXTENSION_HEIGHT);
 const toolbarHeight = computed(
-  () =>
-    `${TOOLBAR_ROW_HEIGHT + (hasToolbarTabs.value ? TOOLBAR_TABS_HEIGHT + TOOLBAR_PAGE_HEADER_HEIGHT : 0)}px`,
+  () => `${TOOLBAR_ROW_HEIGHT + (hasToolbarTabs.value ? TOOLBAR_TABS_HEIGHT : 0)}px`,
 );
 
 // 启动瞬间先立住品牌名，随后交给路由 meta；编辑页要显示具体文件名
@@ -466,10 +461,9 @@ function navigateFromMenu(path: string) {
              VToolbar 的 VBtn 默认值走组件树，teleport 进来的按钮拿不到，需自己写 variant="text" -->
         <div id="toolbar-actions" class="toolbar-actions" />
       </div>
-      <!-- 设置页把页头与 tab 行 teleport 到这里：页头在上、tab 行在下，两行高度恒定 -->
+      <!-- 设置页把 tab 行 teleport 到这里 -->
       <template #extension>
         <div class="toolbar-extension">
-          <div id="toolbar-page-header" class="toolbar-page-header" />
           <div id="toolbar-tabs" class="toolbar-tabs" />
         </div>
       </template>
@@ -750,23 +744,8 @@ textarea {
 
 .toolbar-extension {
   display: flex;
-  flex-direction: column;
   width: 100%;
   height: 100%;
-}
-
-.toolbar-page-header {
-  flex: none;
-  width: 100%;
-  /* 与 TOOLBAR_PAGE_HEADER_HEIGHT 同步：高度恒定，切 tab 时只有文字在滚动 */
-  height: 32px;
-  overflow: hidden;
-  display: grid;
-}
-
-/* 各 tab 的页头都 teleport 到这一格，进场/离场两份叠放，不会互相挤动 */
-#toolbar-page-header > * {
-  grid-area: 1 / 1;
 }
 
 .toolbar-tabs {
@@ -777,7 +756,7 @@ textarea {
   align-items: center;
 }
 
-/* VToolbar 会把整个 extension 高度发给 VTabs，页头占的那 32px 得扣掉（与 TOOLBAR_TABS_HEIGHT 同步） */
+/* VToolbar 会把整个 extension 高度发给 VTabs，扣掉 compact 密度额外增加的 8px */
 #toolbar-tabs .v-tabs {
   height: 36px;
 }

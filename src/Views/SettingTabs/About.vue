@@ -6,7 +6,6 @@ import {
   mdiContentCopy,
   mdiDownload,
   mdiGithub,
-  mdiInformationOutline,
   mdiLaptop,
   mdiMonitor,
   mdiMonitorScreenshot,
@@ -112,11 +111,7 @@ function openDeveloperTab() {
 </script>
 
 <template>
-  <MdrSettingsPageBase
-    title="关于"
-    subtitle="版本信息、应用更新与开源鸣谢。"
-    :icon="mdiInformationOutline"
-  >
+  <MdrSettingsPageBase>
     <!-- 品牌横幅 -->
     <template #header>
       <section class="about-hero fade-in">
@@ -250,19 +245,21 @@ function openDeveloperTab() {
           </div>
         </div>
       </div>
-      <div class="credits-grid">
+      <v-infinite-carousel class="keyword-strip" gap="3rem" tabindex="-1" draggable mask>
+        <template #separator>
+          <span class="separator">//</span>
+        </template>
         <a
           v-for="project in openSourceProjects"
           :key="project.name"
           :href="project.url"
           target="_blank"
           rel="noopener noreferrer"
-          class="credit-card"
+          class="keyword"
         >
-          <span class="credit-name">{{ project.name }}</span>
-          <v-icon :icon="mdiGithub" size="14" class="credit-icon" />
+          <span>{{ project.name }}</span>
         </a>
-      </div>
+      </v-infinite-carousel>
     </section>
 
     <!-- 版权 -->
@@ -569,44 +566,39 @@ function openDeveloperTab() {
 }
 
 /* ---------- 鸣谢 ---------- */
-.credits-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
+.keyword-strip {
+  padding-block: 8px;
+  font-size: 1.75rem;
+  font-weight: 900;
+  user-select: none;
+  cursor: grab;
+}
+.keyword-strip:active {
+  cursor: grabbing;
 }
 
-.credit-card {
-  display: flex;
+.keyword {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  gap: 10px;
+  padding-block: 1rem;
   color: rgb(var(--v-theme-on-surface));
-  font-size: 0.8rem;
+  font-style: italic;
+  text-transform: uppercase;
   text-decoration: none;
-  transition:
-    background 0.16s ease,
-    color 0.16s ease,
-    transform 0.16s ease;
+  white-space: nowrap;
+  opacity: 0.5;
+  transition: opacity 0.3s;
 }
-.credit-card:hover {
-  background: rgba(var(--v-theme-primary), 0.1);
-  color: rgb(var(--v-theme-primary));
-  transform: translateY(-1px);
+.keyword:hover {
+  opacity: 1;
 }
 
-.credit-icon {
-  opacity: 0.35;
-  transition: opacity 0.16s ease;
-}
-.credit-card:hover .credit-icon {
-  opacity: 0.85;
-}
-
-.credit-name {
-  font-weight: 500;
+.separator {
+  display: block;
+  margin-top: -4px;
+  letter-spacing: 0.2em;
+  opacity: 0.5;
 }
 
 /* ---------- 页脚 ---------- */
