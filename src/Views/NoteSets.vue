@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import {
   mdiCheckboxBlankOutline,
   mdiCheckboxMarked,
@@ -26,6 +35,7 @@ import {
   mdiStar,
   mdiStarOutline,
   mdiUpload,
+  mdiCalendarRange,
 } from '@mdi/js';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -95,6 +105,7 @@ import { useTourKit, TourKitLayer } from '../utils/tour-kit';
 import { createNoteSetsTourSteps } from '../utils/tour-kit/tours/noteSetsTour';
 import { mdiCompassOutline } from '@mdi/js';
 import { getSetting, setSetting } from '../utils/settingsStore.ts';
+import { useDate, useDisplay } from 'vuetify';
 
 const startEditorTransition = inject(startEditorTransitionKey)!;
 const noteLoadController = inject(noteLoadControllerKey)!;
@@ -233,26 +244,33 @@ const SORT_OPTIONS = [
   { value: 'name-asc', label: '名称 A-Z' },
   { value: 'name-desc', label: '名称 Z-A' },
 ] as const;
-const UPDATED_WITHIN_OPTIONS = [
-  { value: 'all', label: '不限时间' },
-  { value: '7', label: '最近 7 天' },
-  { value: '30', label: '最近 30 天' },
-  { value: '90', label: '最近 90 天' },
-] as const;
-const MILLISECONDS_PER_DAY = 86_400_000;
+// 日期范围是起止两个端点，少于两个值视为未筛选
+const DATE_RANGE_LENGTH = 2;
 
 type NoteSetItem = NoteSetEntry & { loading: boolean; localName?: string };
 type NoteSetSort = (typeof SORT_OPTIONS)[number]['value'];
 type TagMatchMode = 'all' | 'any';
-type UpdatedWithin = (typeof UPDATED_WITHIN_OPTIONS)[number]['value'];
+type DateRange = unknown[];
 
 interface NoteSetFilters {
   tags: string[];
   includeUntagged: boolean;
   tagMatchMode: TagMatchMode;
-  updatedWithin: UpdatedWithin;
+  updatedRange: DateRange;
 }
 
+const adapter = useDate();
+const { xs: mobile } = useDisplay();
+const isRangeDialogOpen = shallowRef(false);
+const rangeConfirm = shallowRef<{ cancel: () => void }>();
+
+function formatDate(value: unknown) {
+  return adapter.format(adapter.date(value), 'keyboardDate');
+}
+
+function formatDateRange(range: DateRange) {
+  return range.length >= DATE_RANGE_LENGTH ? range.map(formatDate).join(' – ') : '';
+}
 const isError = ref(false);
 const isLoading = ref(true);
 const isSectionLoading = ref(false);
@@ -262,13 +280,13 @@ const sortBy = ref<NoteSetSort>('pinned-first');
 const selectedTags = ref<string[]>([]);
 const includeUntagged = ref(false);
 const tagMatchMode = ref<TagMatchMode>('all');
-const updatedWithin = ref<UpdatedWithin>('all');
+const updatedRange = shallowRef<DateRange>([]);
 const isFilterDialogOpen = ref(false);
 const filterTagSearch = ref('');
 const draftSelectedTags = ref<string[]>([]);
 const draftIncludeUntagged = ref(false);
 const draftTagMatchMode = ref<TagMatchMode>('all');
-const draftUpdatedWithin = ref<UpdatedWithin>('all');
+const draftUpdatedRange = shallowRef<DateRange>([]);
 const listSentinel = ref<HTMLElement | null>(null);
 let sectionLoadId = 0;
 let hasLoadedSection = false;
@@ -378,7 +396,7 @@ const activeFilterCount = computed(
   () =>
     Number(selectedTags.value.length > 0) +
     Number(includeUntagged.value) +
-    Number(updatedWithin.value !== 'all'),
+    Number(hasDateRange(updatedRange.value)),
 );
 const sortLabel = computed(
   () => SORT_OPTIONS.find((option) => option.value === sortBy.value)!.label,
@@ -388,11 +406,22 @@ const appliedFilters = computed<NoteSetFilters>(() => ({
   tags: selectedTags.value,
   includeUntagged: includeUntagged.value,
   tagMatchMode: tagMatchMode.value,
-  updatedWithin: updatedWithin.value,
+  updatedRange: updatedRange.value,
 }));
 
+function hasDateRange(range: DateRange): boolean {
+  return range.length >= DATE_RANGE_LENGTH;
+}
+
+function matchesUpdatedRange(updatedAt: number, range: DateRange): boolean {
+  if (!hasDateRange(range)) return true;
+  const start = adapter.toJsDate(adapter.startOfDay(range[0])).getTime();
+  const end = adapter.toJsDate(adapter.endOfDay(range[1])).getTime();
+  return updatedAt >= start && updatedAt <= end;
+}
+
 function matchesFilters(noteSet: NoteSetItem, filters: NoteSetFilters): boolean {
-  const { tags, includeUntagged: includeNoTags, tagMatchMode, updatedWithin } = filters;
+  const { tags, includeUntagged: includeNoTags, tagMatchMode, updatedRange: range } = filters;
   const matchesTag =
     tags.length === 0
       ? !includeNoTags || noteSet.tag.length === 0
@@ -401,9 +430,7 @@ function matchesFilters(noteSet: NoteSetItem, filters: NoteSetFilters): boolean 
           : tags.some((tag) => noteSet.tag.includes(tag))) ||
         (includeNoTags && noteSet.tag.length === 0);
   if (!matchesTag) return false;
-  if (updatedWithin === 'all') return true;
-  const cutoff = Date.now() - Number(updatedWithin) * MILLISECONDS_PER_DAY;
-  return noteSet.updatedAt >= cutoff;
+  return matchesUpdatedRange(noteSet.updatedAt, range);
 }
 
 function sortNoteSets(items: NoteSetItem[]): NoteSetItem[] {
@@ -444,7 +471,7 @@ const draftFilterCount = computed(
         tags: draftSelectedTags.value,
         includeUntagged: draftIncludeUntagged.value,
         tagMatchMode: draftTagMatchMode.value,
-        updatedWithin: draftUpdatedWithin.value,
+        updatedRange: draftUpdatedRange.value,
       }),
     ).length,
 );
@@ -483,7 +510,7 @@ function openFilterDialog() {
   draftSelectedTags.value = [...selectedTags.value];
   draftIncludeUntagged.value = includeUntagged.value;
   draftTagMatchMode.value = tagMatchMode.value;
-  draftUpdatedWithin.value = updatedWithin.value;
+  draftUpdatedRange.value = [...updatedRange.value];
   filterTagSearch.value = '';
   isFilterDialogOpen.value = true;
 }
@@ -492,7 +519,7 @@ function applyFilters() {
   selectedTags.value = [...draftSelectedTags.value];
   includeUntagged.value = draftIncludeUntagged.value;
   tagMatchMode.value = draftTagMatchMode.value;
-  updatedWithin.value = draftUpdatedWithin.value;
+  updatedRange.value = [...draftUpdatedRange.value];
   isFilterDialogOpen.value = false;
 }
 
@@ -504,7 +531,7 @@ function clearTagFilters() {
   selectedTags.value = [];
   includeUntagged.value = false;
   tagMatchMode.value = 'all';
-  updatedWithin.value = 'all';
+  updatedRange.value = [];
 }
 
 function clearAllFilters() {
@@ -512,11 +539,11 @@ function clearAllFilters() {
   draftSelectedTags.value = [];
   draftIncludeUntagged.value = false;
   draftTagMatchMode.value = 'all';
-  draftUpdatedWithin.value = 'all';
+  draftUpdatedRange.value = [];
   isFilterDialogOpen.value = false;
 }
 
-watch([selectedTags, includeUntagged, tagMatchMode, updatedWithin], async () => {
+watch([selectedTags, includeUntagged, tagMatchMode, updatedRange], async () => {
   visibleCount.value = INITIAL_VISIBLE_COUNT;
   await nextTick();
   void fillListViewport();
@@ -1396,14 +1423,58 @@ function formatUpdatedAt(timestamp: number): string {
             匹配全部时，便签必须同时包含所选标签；无标签选项会额外包含空标签便签。
           </div>
           <div class="text-subtitle-2 mt-4 mb-2">编辑时间</div>
-          <v-select
-            v-model="draftUpdatedWithin"
-            :items="UPDATED_WITHIN_OPTIONS"
-            item-title="label"
-            item-value="value"
-            density="compact"
-            hide-details
-          />
+          <v-dialog
+            v-model="isRangeDialogOpen"
+            :fullscreen="mobile"
+            width="auto"
+            @after-leave="rangeConfirm?.cancel()"
+          >
+            <template #activator="{ props: activatorProps }">
+              <v-text-field
+                :model-value="formatDateRange(draftUpdatedRange)"
+                label="时间范围"
+                placeholder="不限时间"
+                :prepend-inner-icon="mdiCalendarRange"
+                density="compact"
+                v-bind="activatorProps"
+                clearable
+                hide-details
+                readonly
+                @click:clear="draftUpdatedRange = []"
+              />
+            </template>
+
+            <v-confirm-edit
+              ref="rangeConfirm"
+              v-model="draftUpdatedRange"
+              hide-actions
+              @cancel="isRangeDialogOpen = false"
+              @save="isRangeDialogOpen = false"
+            >
+              <template #default="{ model: proxy, save, cancel, isPristine }">
+                <v-card :rounded="mobile ? 0 : 'lg'">
+                  <v-toolbar v-if="mobile" color="transparent">
+                    <v-btn aria-label="关闭" icon="mdi-close" @click="cancel" />
+                    <v-spacer />
+                    <v-btn :disabled="isPristine" text="保存" @click="save" />
+                  </v-toolbar>
+
+                  <v-date-range-picker v-model="proxy.value" min-width="350" scrollable>
+                    <template v-if="!mobile" #footer>
+                      <v-btn
+                        :disabled="!proxy.value.length"
+                        text="清除"
+                        @click="proxy.value = []"
+                      />
+                      <v-spacer />
+                      <v-btn text="取消" @click="cancel" />
+                      <v-btn :disabled="isPristine" text="保存" @click="save" />
+                    </template>
+                  </v-date-range-picker>
+                </v-card>
+              </template>
+            </v-confirm-edit>
+          </v-dialog>
         </v-card-text>
         <v-divider />
         <v-card-actions class="note-filter-dialog__actions">

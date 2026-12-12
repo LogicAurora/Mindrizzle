@@ -23,6 +23,7 @@ const vuetify = createVuetify({
     VBtnToggle: {
       variant: 'tonal',
     },
+    VDatePicker: { divided: true },
   },
 });
 
