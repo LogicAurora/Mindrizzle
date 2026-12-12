@@ -60,7 +60,7 @@ export const homeTourSteps: TourStep[] = [
     id: 'heatmap',
     target: '[data-tour="home-heatmap"]',
     title: '创作热力图',
-    content: '过去 90 天的文件活动一目了然，保持连续创作。',
+    content: '近 3 个月的文件活动一目了然，保持连续创作。',
     placement: 'left',
   },
   {

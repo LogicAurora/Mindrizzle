@@ -73,7 +73,19 @@ import { checkFirstRunSetup, onFirstRunSetupFinished } from '../utils/firstRunSe
 
 const RECENT_LIMIT = 5;
 const HEATMAP_DAYS = 90;
+const HEATMAP_MONTHS = 3;
 const DAYS_PER_WEEK = 7;
+const HEATMAP_LEVEL_MINS = [1, 3, 5, 7];
+const HEATMAP_LEVEL_ALPHAS = [0.18, 0.38, 0.62, 1];
+const HEATMAP_GAP = 4;
+const HEATMAP_GROUP_GAP = 28;
+const HEATMAP_MIN_CELL = 12;
+const HEATMAP_MAX_CELL = 32;
+// v-heatmap 自带左右各 12px 内边距与行头占位，算可用宽度时先扣掉
+const HEATMAP_CHROME_WIDTH = 64;
+// 沿用原热力图周一开头的行序，row-header 槽按行值取标签
+const HEATMAP_ROWS = [1, 2, 3, 4, 5, 6, 0];
+const HEATMAP_ROW_LABELS: Record<number, string> = { 1: '一', 3: '三', 5: '五' };
 const MONTHS_TREND = 6;
 const HOURS_PER_DAY = 24;
 const TOP_TAG_LIMIT = 12;
@@ -180,30 +192,109 @@ const totalOf = (key: string): number => {
   return day ? day.created + day.modified + day.deleted : 0;
 };
 
-const heatmapDays = computed(() => {
-  const start = new Date(today.value);
-  const daysBeforeMonday = (start.getDay() + DAYS_PER_WEEK - 1) % DAYS_PER_WEEK;
-  start.setDate(start.getDate() - HEATMAP_DAYS - daysBeforeMonday);
-  const dayCount = HEATMAP_DAYS + 1 + daysBeforeMonday;
-  return Array.from({ length: dayCount }, (_, index) => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
-    const dayKey = dateKey(date);
-    const counts = activityByDay.value.get(dayKey) ?? {
-      created: 0,
-      modified: 0,
-      deleted: 0,
-    };
-    const total = counts.created + counts.modified + counts.deleted;
-    return {
-      key: dayKey,
-      title: `${date.toLocaleDateString('zh-CN')} · 新建 ${counts.created} · 修改 ${counts.modified} · 删除 ${counts.deleted}`,
-      level: total === 0 ? 0 : Math.min(4, Math.ceil(total / 2)),
-    };
-  });
+interface HeatmapDay {
+  date: Date;
+  group: string;
+  value: number | null;
+  created: number;
+  modified: number;
+  deleted: number;
+}
+
+const buildHeatmapDay = (date: Date): HeatmapDay => {
+  const group = `${date.getMonth() + 1}月`;
+  const counts = activityByDay.value.get(dateKey(date)) ?? {
+    created: 0,
+    modified: 0,
+    deleted: 0,
+  };
+  const isFuture = date.getTime() > today.value.getTime();
+  const value = counts.created + counts.modified + counts.deleted;
+  return {
+    date,
+    group,
+    value: isFuture ? null : value,
+    ...counts,
+  };
+};
+
+// 覆盖完整月份，末尾补本月未到的日期，否则末列太窄会顶出月份标签
+const heatmapDays = computed<HeatmapDay[]>(() => {
+  const start = new Date(today.value.getFullYear(), today.value.getMonth() - HEATMAP_MONTHS + 1, 1);
+  const end = new Date(today.value.getFullYear(), today.value.getMonth() + 1, 0);
+  const days: HeatmapDay[] = [];
+  const cursor = new Date(start);
+  while (cursor <= end) {
+    days.push(buildHeatmapDay(new Date(cursor)));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
 });
 
-const activeDays = computed(() => heatmapDays.value.filter((day) => day.level > 0).length);
+const heatmapThresholds = HEATMAP_LEVEL_MINS.map((min, index) => ({
+  min,
+  color: `rgba(var(--v-theme-primary), ${HEATMAP_LEVEL_ALPHAS[index]})`,
+}));
+
+const HEATMAP_LEGEND = { labels: ['少', '多'], cellSize: 12 };
+
+const heatmapGroupBy = (item: Record<string, any>): string => String(item.group);
+
+const heatmapItemRow = (item: Record<string, any>): number => (item.date as Date).getDay();
+
+interface HeatmapMetrics {
+  columns: number;
+  overlaps: number;
+  groups: number;
+}
+
+// 月份分组会让月初那列不足七天，组件按首列是否留空决定与前一组重叠一格
+const heatmapMetrics = computed<HeatmapMetrics>(() => {
+  const rowIndexByDay = new Map(HEATMAP_ROWS.map((day, index) => [day, index]));
+  let columns = 0;
+  let overlaps = 0;
+  let currentGroup = '';
+  let lastRowIndex = -1;
+  for (const day of heatmapDays.value) {
+    const rowIndex = rowIndexByDay.get(day.date.getDay()) ?? 0;
+    if (day.group !== currentGroup) {
+      // 首组没有前一组可重叠
+      if (currentGroup && rowIndex > 0) overlaps += 1;
+      currentGroup = day.group;
+      columns += 1;
+    } else if (rowIndex <= lastRowIndex) {
+      columns += 1;
+    }
+    lastRowIndex = rowIndex;
+  }
+  const groups = new Set(heatmapDays.value.map((day) => day.group)).size;
+  return { columns, overlaps, groups };
+});
+
+const heatmapWrapRef = ref<HTMLElement | null>(null);
+const heatmapCellSize = ref(HEATMAP_MIN_CELL);
+let heatmapResizeObserver: ResizeObserver | undefined;
+
+function applyHeatmapCellSize() {
+  const width = heatmapWrapRef.value?.clientWidth ?? 0;
+  const { columns, overlaps, groups } = heatmapMetrics.value;
+  if (!width || columns <= overlaps) return;
+  const fixed = (columns - 1 - overlaps) * HEATMAP_GAP + (groups - 1) * HEATMAP_GROUP_GAP;
+  const cell = Math.floor((width - HEATMAP_CHROME_WIDTH - fixed) / (columns - overlaps));
+  heatmapCellSize.value = Math.min(HEATMAP_MAX_CELL, Math.max(HEATMAP_MIN_CELL, cell));
+}
+
+watch(heatmapMetrics, applyHeatmapCellSize);
+
+const activeDays = computed(() => {
+  let count = 0;
+  const cursor = new Date(today.value);
+  for (let i = 0; i < HEATMAP_DAYS; i += 1) {
+    if (totalOf(dateKey(cursor)) > 0) count += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return count;
+});
 
 const weekActivityCount = computed(() => {
   let sum = 0;
@@ -614,6 +705,10 @@ async function scheduleTourAutoStart() {
 }
 
 onMounted(async () => {
+  if (heatmapWrapRef.value) {
+    heatmapResizeObserver = new ResizeObserver(applyHeatmapCellSize);
+    heatmapResizeObserver.observe(heatmapWrapRef.value);
+  }
   void loadHomeData();
   todayTimer = window.setInterval(() => {
     const now = new Date();
@@ -627,6 +722,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  heatmapResizeObserver?.disconnect();
   if (todayTimer !== undefined) window.clearInterval(todayTimer);
   if (tourAutoStartTimer !== undefined) window.clearTimeout(tourAutoStartTimer);
   stopFirstRunSetupListener?.();
@@ -1015,7 +1111,7 @@ onBeforeUnmount(() => {
                   @click="openTag(tag.name)"
                 >
                   {{ tag.name }}
-                  <span class="text-caption ms-1">({{ tag.count }}个)</span>
+                  <span class="text-caption ms-1">[ {{ tag.count }} ]</span>
                 </v-chip>
               </div>
               <v-empty-state
@@ -1043,37 +1139,64 @@ onBeforeUnmount(() => {
                 </v-avatar>
               </template>
               <v-card-title>创作热力图</v-card-title>
-              <v-card-subtitle>过去 90 天的文件活动</v-card-subtitle>
+              <v-card-subtitle>近 3 个月的文件活动</v-card-subtitle>
             </v-card-item>
             <v-card-text class="pt-0">
-              <div
-                class="d-flex ga-2 overflow-x-auto hidden-scrollbar"
-                role="img"
-                aria-label="过去 90 天文件活动热力图"
-                style="overflow: visible"
-              >
-                <div class="heatmap-weekdays"><span>一</span><span>三</span><span>五</span></div>
-                <div class="heatmap-grid">
-                  <span
-                    v-for="day in heatmapDays"
-                    :key="day.key"
-                    class="heatmap-cell rounded-sm"
-                    :class="`heatmap-level-${day.level}`"
-                    :title="day.title"
-                  />
-                </div>
-              </div>
-              <div
-                class="d-flex align-center justify-end ga-1 mt-3 text-caption text-medium-emphasis"
-              >
-                <span>少</span>
-                <span
-                  v-for="level in 5"
-                  :key="level"
-                  class="heatmap-legend-cell rounded-sm"
-                  :class="`heatmap-level-${level - 1}`"
-                />
-                <span>多</span>
+              <div ref="heatmapWrapRef">
+                <v-heatmap
+                  :items="heatmapDays"
+                  :rows="HEATMAP_ROWS"
+                  :group-by="heatmapGroupBy"
+                  :item-row="heatmapItemRow"
+                  :thresholds="heatmapThresholds"
+                  :legend="HEATMAP_LEGEND"
+                  :cell-size="heatmapCellSize"
+                  :gap="HEATMAP_GAP"
+                  :group-gap="HEATMAP_GROUP_GAP"
+                  :rounded="4"
+                  empty-color="rgba(var(--v-theme-on-surface), 0.07)"
+                  style="max-width: 100%"
+                  hover
+                  role="img"
+                  aria-label="近 3 个月文件活动热力图"
+                >
+                  <template #row-header="{ row }">
+                    {{ HEATMAP_ROW_LABELS[row] ?? '' }}
+                  </template>
+                  <template #cell="{ item }">
+                    <v-menu
+                      :close-delay="0"
+                      :open-delay="400"
+                      activator="parent"
+                      location="bottom"
+                      open-on-hover
+                    >
+                      <v-card min-width="220" rounded="lg">
+                        <v-card-text>
+                          <div class="text-body-1 mb-3">
+                            {{ item.raw.date.toLocaleDateString('zh-CN') }}
+                          </div>
+                          <div class="text-caption text-medium-emphasis">文件操作</div>
+                          <div class="d-flex align-center ga-2 mt-1">
+                            <div
+                              :style="{
+                                background: item.color,
+                                width: '14px',
+                                height: '14px',
+                                borderRadius: '2px',
+                              }"
+                            />
+                            <span class="text-h6">{{ item.value ?? 0 }}</span>
+                          </div>
+                          <div class="text-caption text-medium-emphasis mt-2">
+                            新建 {{ item.raw.created }} · 修改 {{ item.raw.modified }} · 删除
+                            {{ item.raw.deleted }}
+                          </div>
+                        </v-card-text>
+                      </v-card>
+                    </v-menu>
+                  </template>
+                </v-heatmap>
               </div>
             </v-card-text>
           </v-card>
@@ -1213,15 +1336,10 @@ onBeforeUnmount(() => {
 
 /* ---------- 减少动效 ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .fade-up,
-  .heatmap-grid {
+  .fade-up {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
-  }
-
-  .heatmap-cell {
-    transition: none !important;
   }
 }
 
@@ -1262,117 +1380,13 @@ onBeforeUnmount(() => {
   height: 200px;
 }
 
-/* ---------- 热力图 ---------- */
-.heatmap-grid {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(7, auto);
-  gap: 2px;
-  animation: fade-in 0.8s ease both;
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-.heatmap-weekdays {
-  display: grid;
-  grid-template-rows: repeat(7, 1fr);
-  gap: 2px;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-  font-size: 10px;
-  line-height: 1;
-}
-
-/* 只标周一/周三/周五，必须按行号定位，顺序填充会挤在前三行 */
-.heatmap-weekdays span {
-  align-self: center;
-}
-
-.heatmap-weekdays span:nth-child(1) {
-  grid-row: 1;
-}
-
-.heatmap-weekdays span:nth-child(2) {
-  grid-row: 3;
-}
-
-.heatmap-weekdays span:nth-child(3) {
-  grid-row: 5;
-}
-
-.heatmap-cell {
-  width: 100%;
-  aspect-ratio: 1;
-  background: rgba(var(--v-theme-on-surface), 0.07);
-  transition: transform 0.12s ease;
-}
-
-.heatmap-cell:hover {
-  transform: scale(1.18);
-}
-
-.heatmap-legend-cell {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-}
-
-.heatmap-level-0 {
-  background: rgba(var(--v-theme-on-surface), 0.07);
-}
-
-.heatmap-level-1 {
-  background: rgba(var(--v-theme-primary), 0.18);
-}
-
-.heatmap-level-2 {
-  background: rgba(var(--v-theme-primary), 0.38);
-}
-
-.heatmap-level-3 {
-  background: rgba(var(--v-theme-primary), 0.62);
-}
-
-.heatmap-level-4 {
-  background: rgb(var(--v-theme-primary));
-}
-
 /* ---------- 减少动效 ---------- */
 @media (prefers-reduced-motion: reduce) {
   .fade-up,
-  .hero-glow,
-  .heatmap-grid {
+  .hero-glow {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
-
-  .heatmap-cell {
-    transition: none !important;
-  }
-}
-
-/* 隐藏整个滚动条 */
-.hidden-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* 或者只隐藏滚动条的滑块，保留轨道（通常不推荐，直接 display:none 更常见） */
-.hidden-scrollbar::-webkit-scrollbar-thumb {
-  display: none;
-}
-
-.hidden-scrollbar {
-  scrollbar-width: none; /* 隐藏滚动条 */
 }
 </style>
