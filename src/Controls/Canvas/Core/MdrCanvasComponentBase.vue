@@ -442,7 +442,7 @@ const onHandleDown = (event: PointerEvent) => {
   position: absolute;
   bottom: auto;
   /* 块重叠时拖拽栏不被盖住，所以置 Z_LAYER.dragHandle */
-  z-index: 1001;
+  z-index: 1003;
 }
 
 /* 未完成的滑出动画 transform 会把 handle 顶离固定位，所以拖拽期间禁用动画并归位 */

@@ -363,7 +363,7 @@ onUnmounted(() => window.removeEventListener('Mindrizzle:scrollbar-drag', onScro
   height: min-content;
   /* z-index 仅对定位元素生效，所以显式 absolute；置 Z_LAYER.popup 保证在曲别针之上 */
   position: absolute;
-  z-index: 1005;
+  z-index: 1007;
   transition: transform 0.1s ease-out;
   pointer-events: none;
   inset: auto;
@@ -568,7 +568,7 @@ onUnmounted(() => window.removeEventListener('Mindrizzle:scrollbar-drag', onScro
   box-shadow: inset 0 2px 0 0 rgba(var(--v-theme-primary), 0.45);
   pointer-events: none;
   /* 取 Z_LAYER.blockLineHighlight：要压过画布内容，但不能盖住画布右侧的格式模式选择器 */
-  z-index: 1006;
+  z-index: 1008;
 }
 
 /* placement-bottom 时强调小条翻转到下缘 */

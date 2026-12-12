@@ -237,7 +237,7 @@ defineExpose({ rootEl });
   border: 1px solid rgb(var(--v-theme-on-surface));
   box-shadow: 0 0 2px rgba(var(--v-theme-on-surface), 0.4);
   /* 与 Z_LAYER.resizeHandle 一致 */
-  z-index: 1003;
+  z-index: 1005;
   touch-action: none;
 }
 

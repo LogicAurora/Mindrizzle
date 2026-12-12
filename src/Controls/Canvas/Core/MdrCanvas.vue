@@ -82,7 +82,7 @@
         <svg
           v-if="outlineBands.length"
           class="selected-outline-union"
-          :style="{ zIndex: Z_LAYER.dragHandle - 1 }"
+          :style="{ zIndex: Z_LAYER.outlineUnderDrag }"
           aria-hidden="true"
         >
           <defs>
@@ -130,6 +130,13 @@
           />
         </svg>
       </v-fade-transition>
+
+      <div
+        v-if="outlineBands.length && outlineOwnerItem"
+        class="selected-outline"
+        :data-uuid="outlineOwnerItem.uuid"
+        :style="selectedOutlineStyle(outlineOwnerItem)"
+      />
 
       <div
         v-if="richTextDropTargetId"
@@ -1259,8 +1266,8 @@ const placementOf = (item: CanvasItem): HandlePlacement => {
 // 描边环相对块边缘外扩 2px
 const selectedOutlineStyle = (item: CanvasItem): CSSProperties => {
   const l = layoutOf(item);
-  // 归属块拖拽栏需盖住别的块高亮又不遮断自己，所以其描边环用 outline（1002）
-  const zIndex = outlineOwnerId.value === item.uuid ? Z_LAYER.outline : Z_LAYER.dragHandle - 1;
+  // 归属块拖拽栏需盖住别的块高亮又不遮断自己，所以其描边环用 outline（1005）
+  const zIndex = outlineOwnerId.value === item.uuid ? Z_LAYER.outline : Z_LAYER.outlineUnderDrag;
   return {
     left: `${roundToPx(l.x) - roundToPx(OUTLINE_PX)}px`,
     top: `${roundToPx(l.y) - roundToPx(OUTLINE_PX)}px`,
@@ -3799,6 +3806,9 @@ const outlineBounds = computed(() =>
 const outlineRingItems = computed(() =>
   outlineBands.value.length ? [] : selectedOutlineItems.value,
 );
+const outlineOwnerItem = computed(
+  () => selectedOutlineItems.value.find((item) => item.uuid === outlineOwnerId.value) ?? null,
+);
 const outlineMaskId = `md-outline-mask-${useId()}`;
 
 const onFloatingHandleDown = (item: CanvasItem, e: PointerEvent) => {
@@ -5087,7 +5097,7 @@ defineExpose({
   z-index: 20;
 }
 
-/* 描边需在拖拽栏/缩放手柄之上保持连贯，所以用独立 overlay（--v-theme-primary 须经 rgb() 包裹） */
+/* 多选底层描边不挡交互，归属块描边通过行内层级提到拖拽栏上方 */
 .selected-outline {
   position: absolute;
   border: 2px solid rgb(var(--v-theme-primary));
@@ -5199,7 +5209,7 @@ defineExpose({
   border-radius: 50%;
   cursor: pointer;
   /* 要压在描边环与手柄之上，所以置 Z_LAYER.paperclip */
-  z-index: 1004;
+  z-index: 1006;
   user-select: none;
   background: rgb(var(--v-theme-surface));
   border: 1px solid rgba(var(--v-theme-on-surface), 0.22);

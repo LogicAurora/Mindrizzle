@@ -29,7 +29,7 @@ export const handleBarStyleOf = (input: FloatGeometryInput): CSSProperties => {
     top: `${floatTop(input)}px`,
     left: `${round(layout.x + 10)}px`,
     height: `${round(HANDLE_HEIGHT)}px`,
-    // 浮层脱离块内层叠上下文，所以置 Z_LAYER.dragHandle 保证高于选中块与描边环
+    // 浮层脱离块内层叠上下文，所以置 Z_LAYER.dragHandle 保证高于块与尺寸手柄
     zIndex: Z_LAYER.dragHandle,
     padding: '0 10px',
     display: 'flex',
