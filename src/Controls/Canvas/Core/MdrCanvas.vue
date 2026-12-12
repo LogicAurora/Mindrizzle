@@ -1266,7 +1266,7 @@ const placementOf = (item: CanvasItem): HandlePlacement => {
 // 描边环相对块边缘外扩 2px
 const selectedOutlineStyle = (item: CanvasItem): CSSProperties => {
   const l = layoutOf(item);
-  // 归属块拖拽栏需盖住别的块高亮又不遮断自己，所以其描边环用 outline（1005）
+  // 归属块描边要高于拖拽栏，其他块描边则低于拖拽栏
   const zIndex = outlineOwnerId.value === item.uuid ? Z_LAYER.outline : Z_LAYER.outlineUnderDrag;
   return {
     left: `${roundToPx(l.x) - roundToPx(OUTLINE_PX)}px`,

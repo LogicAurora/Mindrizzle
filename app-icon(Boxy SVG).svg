@@ -3,7 +3,7 @@
   <defs>
     <bx:grid x="0" y="0" width="16" height="16" divisions="1"/>
     <bx:export>
-      <bx:file format="svg" path="app-icon.svg" normalization="{&quot;removeBoxySVGMetadata&quot;:true,&quot;removeForeignMetadata&quot;:true,&quot;removeAnimations&quot;:true,&quot;resetTransformOrigins&quot;:true,&quot;setHrefAttributeNamespace&quot;:&quot;xlink&quot;,&quot;convertStopColorAlphaToStopOpacity&quot;:true,&quot;splitCompoundPaths&quot;:true}"/>
+      <bx:file format="png" path="src-tauri/icons/source/app-icon.png" width="1024" height="1024" colorspace="srgb"/>
     </bx:export>
     <filter id="md3-tint-shade" x="-20%" y="-20%" width="140%" height="140%">
       <title>md3-tint-shade</title>
@@ -53,7 +53,7 @@
       <feComposite in="SourceGraphic" operator="atop"/>
     </filter>
   </defs>
-  <path d="M 8 8 L 136 8 L 136 88 L 88 136 L 8 136 L 8 8 Z" style="filter: url(&quot;#round-edges-filter-0&quot;) url(&quot;#md3-tint-shade&quot;) url(&quot;#md3-contact-shadow&quot;) url(&quot;#md3-finish&quot;); stroke-width: 1; fill: rgb(255, 167, 38); shape-rendering: crispedges; will-change: content;"/>
-  <path d="M 56 56 L 184 56 L 56 184 L 56 56 Z" style="filter: url(&quot;#round-edges-filter-0&quot;) url(&quot;#md3-tint-shade&quot;) url(&quot;#md3-contact-shadow&quot;) url(&quot;#md3-finish&quot;); stroke-width: 1; fill: rgb(66, 165, 245); shape-rendering: crispedges; will-change: content;"/>
-  <path d="M 152 120 C 155.535 120 158.4 123.582 158.4 128 L 158.4 145.6 L 176 145.6 C 180.418 145.6 184 148.465 184 152 C 184 155.535 180.418 158.4 176 158.4 L 158.4 158.4 L 158.4 176 C 158.4 180.418 155.535 184 152 184 C 148.465 184 145.6 180.418 145.6 176 L 145.6 158.4 L 128 158.4 C 123.582 158.4 120 155.535 120 152 C 120 148.465 123.582 145.6 128 145.6 L 145.6 145.6 L 145.6 128 C 145.6 123.582 148.465 120 152 120 Z" style="filter: url(&quot;#round-edges-filter-1&quot;) url(&quot;#md3-tint-shade&quot;) url(&quot;#md3-contact-shadow&quot;) url(&quot;#md3-finish&quot;); stroke-width: 1; fill: rgb(102, 187, 106); shape-rendering: crispedges; will-change: content;"/>
+  <path d="M 16 16 L 132.364 16 L 132.364 88.727 L 88.727 132.364 L 16 132.364 L 16 16 Z" style="filter: url(&quot;#round-edges-filter-0&quot;) url(&quot;#md3-tint-shade&quot;) url(&quot;#md3-contact-shadow&quot;) url(&quot;#md3-finish&quot;); stroke-width: 1; fill: rgb(255, 167, 38); shape-rendering: crispedges; will-change: content;"/>
+  <path d="M 59.636 59.636 L 176 59.636 L 59.636 176 L 59.636 59.636 Z" style="filter: url(&quot;#round-edges-filter-0&quot;) url(&quot;#md3-tint-shade&quot;) url(&quot;#md3-contact-shadow&quot;) url(&quot;#md3-finish&quot;); stroke-width: 1; fill: rgb(66, 165, 245); shape-rendering: crispedges; will-change: content;"/>
+  <path d="M 146.909 117.818 C 150.123 117.818 152.727 121.075 152.727 125.091 L 152.727 141.091 L 168.727 141.091 C 172.744 141.091 176 143.695 176 146.909 C 176 150.123 172.744 152.727 168.727 152.727 L 152.727 152.727 L 152.727 168.727 C 152.727 172.744 150.123 176 146.909 176 C 143.695 176 141.091 172.744 141.091 168.727 L 141.091 152.727 L 125.091 152.727 C 121.075 152.727 117.818 150.123 117.818 146.909 C 117.818 143.695 121.075 141.091 125.091 141.091 L 141.091 141.091 L 141.091 125.091 C 141.091 121.075 143.695 117.818 146.909 117.818 Z" style="filter: url(&quot;#round-edges-filter-1&quot;) url(&quot;#md3-tint-shade&quot;) url(&quot;#md3-contact-shadow&quot;) url(&quot;#md3-finish&quot;); stroke-width: 1; fill: rgb(102, 187, 106); shape-rendering: crispedges; will-change: content;"/>
 </svg>

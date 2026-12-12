@@ -18,7 +18,7 @@ import {
 import { computed, ref } from 'vue';
 
 import packageInfo from '../../../package.json';
-import appIconUrl from '../../../app-icon.svg';
+import appIconUrl from '../../../src-tauri/icons/source/app-icon.png';
 import AboutUpdatePanel from './AboutUpdatePanel.vue';
 import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
 import { useSecretKnock } from '../../utils/easterEggs';

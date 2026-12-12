@@ -28,7 +28,7 @@ import {
 import { useDisplay } from 'vuetify';
 
 import packageInfo from '../../package.json';
-import appIconUrl from '../../app-icon.svg';
+import appIconUrl from '../../src-tauri/icons/source/app-icon.png';
 import { isAdaptiveCursorEnabled, saveAdaptiveCursorPreference } from '../utils/adaptiveCursor';
 import { BRAND_CHINESE_TAGLINE, BRAND_ENGLISH_TAGLINE } from '../utils/brandCopy';
 import { commandPaletteShortcut } from '../utils/commandPaletteShortcut';

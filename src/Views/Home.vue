@@ -36,7 +36,7 @@ import VChart from 'vue-echarts';
 
 use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
-const appIconUrl = new URL('../../app-icon.svg', import.meta.url).href;
+const appIconUrl = new URL('../../src-tauri/icons/source/app-icon.png', import.meta.url).href;
 
 import NewFileDialog from '../Controls/NewFileDialog.vue';
 import { noteFileLocationOf } from '../fileOperations';
