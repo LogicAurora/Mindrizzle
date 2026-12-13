@@ -135,7 +135,15 @@ bun install
 bun run dev
 ```
 
-Vite 默认在 `http://localhost:1420` 启动。浏览器模式适合检查前端界面与交互；笔记写入浏览器 `IndexedDB`，不会创建桌面 `.mdrf` 文件。
+`bun run dev` 会先编译 WASM，再启动 RSW 热重载与 Vite。首次使用需执行：
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack
+cargo install rsw
+```
+
+Vite 默认在 `http://localhost:1420` 启动。浏览器模式下笔记写入 `IndexedDB`，不会创建桌面 `.mdrf` 文件。
 
 ### 启动桌面应用
 
@@ -156,7 +164,7 @@ bun run build
 cd src-tauri && cargo check
 ```
 
-`bun run build` 会依次运行 Vue/TypeScript 类型检查和 Vite 构建。项目使用 TypeScript 7，同时安装 TypeScript 6 以兼容当前 `vue-tsc` 使用的编译器入口；升级 TypeScript 时也需要确认 `vue-tsc` 支持对应版本。Tauri 打包配置同样会调用 `bun run build`。
+`bun run build` 会先用 `wasm-pack` 编译几何模块，再运行 Vue/TypeScript 检查和 Vite 构建。项目使用 TypeScript 7，同时安装 TypeScript 6 以兼容当前 `vue-tsc` 使用的编译器入口；升级 TypeScript 时也需要确认 `vue-tsc` 支持对应版本。Tauri 打包配置同样会调用 `bun run build`。
 
 修改 Rust 文件归档逻辑后，运行 Rust 测试：
 

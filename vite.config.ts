@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import ViteFonts from 'unplugin-fonts/vite';
 import path from 'node:path';
+import { ViteRsw } from 'vite-plugin-rsw';
 
 const { TAURI_DEV_HOST: host, HOME: homeDir } = process.env;
 
@@ -56,6 +57,7 @@ export default defineConfig(async () => ({
         ],
       },
     }),
+    ViteRsw(),
   ],
   define: {
     'import.meta.env.VITE_GIT_HASH': JSON.stringify(getGitHash()),

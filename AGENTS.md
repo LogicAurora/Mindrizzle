@@ -14,7 +14,7 @@ Mindrizzle 是一款画布式桌面笔记应用：内容以「块」的形式自
 
 ```bash
 bun install
-bun run dev                  # 只跑前端（浏览器 http://localhost:1420）
+bun run dev                  # RSW 编译 WASM 并启动前端（浏览器 http://localhost:1420）
 bun run tauri dev            # 起桌面应用
 bunx tsc --noEmit            # 类型检查
 bunx vite build              # 构建验证
@@ -23,7 +23,7 @@ cd src-tauri && cargo check  # Rust 侧编译检查
 cd src-tauri && cargo test   # 含模块文档里的 no_run doctest
 ```
 
-- `bun run build` 是完整前端验证入口，先运行 `vue-tsc --noEmit` 再执行 Vite 构建。
+- `bun run build` 是完整前端验证入口，先运行 `wasm-pack`，再运行 `vue-tsc --noEmit` 与 Vite 构建。
 
 ## 注释规范（最高优先级）
 

@@ -12,6 +12,8 @@ dist
 dist-ssr
 target
 *.local
+/.rsw/
+/src-wasm/pkg/
 
 # Editor directories and files
 .vscode/*

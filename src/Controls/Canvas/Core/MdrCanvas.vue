@@ -298,6 +298,7 @@ import {
 } from '../../../utils/canvasCoords.ts';
 import { claimMappedUuid, generateBlockUuid } from '../../../utils/blockUuid.ts';
 import { canvasAutoPan } from '../../../utils/canvasAutoPan.ts';
+import { adjacentPairsWasm } from '../../../utils/canvasGeometryWasm.ts';
 import type {
   ClipboardBlock,
   ClipboardEntry,
@@ -1139,40 +1140,74 @@ const blockEnvOf = (): BlockEnv => ({
 const layoutOf = (item: CanvasItem): Rect => item.layout;
 // #endregion 组件数据读写
 
+const EDGE_TOL = 1;
+type ItemIndexPair = [number, number];
+
+const adjacentPairIndexesOf = (items: CanvasItem[]): Uint32Array => {
+  if (items.length < 2) return new Uint32Array();
+  const rectangles = new Float64Array(items.length * 4);
+  items.forEach((item, index) => {
+    const offset = index * 4;
+    const rect = layoutOf(item);
+    rectangles[offset] = rect.x;
+    rectangles[offset + 1] = rect.y;
+    rectangles[offset + 2] = rect.w;
+    rectangles[offset + 3] = rect.h;
+  });
+  return adjacentPairsWasm(rectangles, EDGE_TOL);
+};
+
 // 接触段要融合、露出段保留边框，所以为每块生成接触段同色遮罩（块内相对坐标）
 // #region 贴合遮罩与圆角
-const EDGE_TOL = 1;
-// 逐帧重算 O(N²) 成本高，所以改为显式缓存：交互期间冻结、收尾按最终布局刷新
-const computeEdgeMasks = (): Record<string, EdgeMask[]> => {
+const addVerticalMasks = (
+  map: Record<string, EdgeMask[]>,
+  first: CanvasItem,
+  second: CanvasItem,
+) => {
+  const firstRect = layoutOf(first);
+  const secondRect = layoutOf(second);
+  const start = Math.max(firstRect.y, secondRect.y);
+  const end = Math.min(firstRect.y + firstRect.h, secondRect.y + secondRect.h);
+  if (end <= start) return;
+  if (Math.abs(secondRect.x + secondRect.w - firstRect.x) <= EDGE_TOL) {
+    map[first.uuid].push({ side: 'l', start: start - firstRect.y, len: end - start });
+    map[second.uuid].push({ side: 'r', start: start - secondRect.y, len: end - start });
+  }
+  if (Math.abs(firstRect.x + firstRect.w - secondRect.x) <= EDGE_TOL) {
+    map[first.uuid].push({ side: 'r', start: start - firstRect.y, len: end - start });
+    map[second.uuid].push({ side: 'l', start: start - secondRect.y, len: end - start });
+  }
+};
+
+const addHorizontalMasks = (
+  map: Record<string, EdgeMask[]>,
+  first: CanvasItem,
+  second: CanvasItem,
+) => {
+  const firstRect = layoutOf(first);
+  const secondRect = layoutOf(second);
+  const start = Math.max(firstRect.x, secondRect.x);
+  const end = Math.min(firstRect.x + firstRect.w, secondRect.x + secondRect.w);
+  if (end <= start) return;
+  if (Math.abs(secondRect.y + secondRect.h - firstRect.y) <= EDGE_TOL) {
+    map[first.uuid].push({ side: 't', start: start - firstRect.x, len: end - start });
+    map[second.uuid].push({ side: 'b', start: start - secondRect.x, len: end - start });
+  }
+  if (Math.abs(firstRect.y + firstRect.h - secondRect.y) <= EDGE_TOL) {
+    map[first.uuid].push({ side: 'b', start: start - firstRect.x, len: end - start });
+    map[second.uuid].push({ side: 't', start: start - secondRect.x, len: end - start });
+  }
+};
+
+const computeEdgeMasks = (pairs: Uint32Array): Record<string, EdgeMask[]> => {
   const map: Record<string, EdgeMask[]> = {};
   const items = state.items;
-  items.forEach((it) => {
-    map[it.uuid] = [];
-  });
-  for (const a of items) {
-    const ra = layoutOf(a);
-    for (const b of items) {
-      if (a.uuid === b.uuid) continue;
-      const rb = layoutOf(b);
-      const yOverlap = Math.max(ra.y, rb.y) < Math.min(ra.y + ra.h, rb.y + rb.h);
-      const xOverlap = Math.max(ra.x, rb.x) < Math.min(ra.x + ra.w, rb.x + rb.w);
-      if (yOverlap && Math.abs(rb.x + rb.w - ra.x) <= EDGE_TOL) {
-        const y0 = Math.max(ra.y, rb.y);
-        const len = Math.min(ra.y + ra.h, rb.y + rb.h) - y0;
-        if (len > 0) {
-          map[a.uuid].push({ side: 'l', start: y0 - ra.y, len });
-          map[b.uuid].push({ side: 'r', start: y0 - rb.y, len });
-        }
-      }
-      if (xOverlap && Math.abs(rb.y + rb.h - ra.y) <= EDGE_TOL) {
-        const x0 = Math.max(ra.x, rb.x);
-        const len = Math.min(ra.x + ra.w, rb.x + rb.w) - x0;
-        if (len > 0) {
-          map[a.uuid].push({ side: 't', start: x0 - ra.x, len });
-          map[b.uuid].push({ side: 'b', start: x0 - rb.x, len });
-        }
-      }
-    }
+  items.forEach((item) => (map[item.uuid] = []));
+  for (let index = 0; index < pairs.length; index += 2) {
+    const first = items[pairs[index]];
+    const second = items[pairs[index + 1]];
+    addVerticalMasks(map, first, second);
+    addHorizontalMasks(map, first, second);
   }
   return map;
 };
@@ -1223,11 +1258,12 @@ const cornerStyleOf = (id: string): CSSProperties => {
   return { borderRadius: radius };
 };
 
-// 遮罩/圆角/曲别针候选均由 layout 推导且含 O(N²) 计算，所以只在增删块/布局落定/交互收尾时调用
+// 邻接关系只在增删块、布局落定或交互收尾时刷新，避免拖动期间重复计算
 const recomputeMasks = () => {
-  edgeMasksMap.value = computeEdgeMasks();
+  const pairs = adjacentPairIndexesOf(state.items);
+  edgeMasksMap.value = computeEdgeMasks(pairs);
   cornerHitsMap.value = computeCornerHits();
-  setPaperclipCandidates(computePaperclipCandidates());
+  setPaperclipCandidates(computePaperclipCandidates(pairs));
 };
 
 // autoHeight 逐字符改高、O(N²) 刷新会卡输入，所以高频路径合并到每帧一次
@@ -2294,17 +2330,37 @@ const paperclipCandidateOf = (first: CanvasItem, second: CanvasItem): PaperclipC
   return { key, a: first.uuid, b: second.uuid, x: pt.x, y: pt.y, linked };
 };
 
-const computePaperclipCandidates = (): PaperclipCandidate[] => {
+const paperclipPairIndexesOf = (
+  items: CanvasItem[],
+  adjacentPairs: Uint32Array,
+): ItemIndexPair[] => {
+  const uniquePairs = new Map<string, ItemIndexPair>();
+  const addPair = (first: number, second: number) => {
+    const pair: ItemIndexPair = first < second ? [first, second] : [second, first];
+    if (pair[0] !== pair[1]) uniquePairs.set(`${pair[0]}:${pair[1]}`, pair);
+  };
+  for (let index = 0; index < adjacentPairs.length; index += 2)
+    addPair(adjacentPairs[index], adjacentPairs[index + 1]);
+  const itemIndexes = new Map(items.map((item, index) => [item.uuid, index]));
+  for (const key of linkedPairs.value) {
+    const [firstUuid, secondUuid] = key.split('|');
+    const first = itemIndexes.get(firstUuid);
+    const second = itemIndexes.get(secondUuid);
+    if (first !== undefined && second !== undefined) addPair(first, second);
+  }
+  return [...uniquePairs.values()].sort(
+    (first, second) => first[0] - second[0] || first[1] - second[1],
+  );
+};
+
+const computePaperclipCandidates = (adjacentPairs: Uint32Array): PaperclipCandidate[] => {
   if (popupTopOpen.value) return [];
-  const out: PaperclipCandidate[] = [];
-  state.items.forEach((first, index) => {
-    const row = state.items
-      .slice(index + 1)
-      .map((second) => paperclipCandidateOf(first, second))
-      .filter((candidate): candidate is PaperclipCandidate => !!candidate);
-    out.push(...row);
-  });
-  return out;
+  const candidates: PaperclipCandidate[] = [];
+  for (const [firstIndex, secondIndex] of paperclipPairIndexesOf(state.items, adjacentPairs)) {
+    const candidate = paperclipCandidateOf(state.items[firstIndex], state.items[secondIndex]);
+    if (candidate) candidates.push(candidate);
+  }
+  return candidates;
 };
 
 const paperclipCandidates = shallowRef<PaperclipCandidate[]>([]);
@@ -3368,10 +3424,29 @@ let previewLastFrame = 0;
 const PREVIEW_FRAME_INTERVAL = 1000 / 30;
 const PREVIEW_ARROW_RADIUS = 22;
 
-type PreviewStyleName = 'left' | 'top' | 'visibility' | 'transform';
+type PreviewStyleName = 'left' | 'top' | 'visibility' | 'transform' | 'transition';
+let previewPositionedElement: HTMLElement | null = null;
+let previewTransitionRafId = 0;
 
 const setPreviewStyle = (element: HTMLElement, name: PreviewStyleName, value: string) => {
   if (element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
+};
+
+const positionPreview = (preview: HTMLElement, spot: Point) => {
+  if (previewPositionedElement !== preview) {
+    if (previewTransitionRafId) cancelAnimationFrame(previewTransitionRafId);
+    previewPositionedElement = preview;
+    setPreviewStyle(preview, 'transition', 'none');
+    previewTransitionRafId = requestAnimationFrame(() => {
+      previewTransitionRafId = 0;
+      if (previewPositionedElement === preview) preview.style.removeProperty('transition');
+    });
+  }
+  setPreviewStyle(
+    preview,
+    'transform',
+    `translate(${roundToPx(spot.x)}px, ${roundToPx(spot.y)}px)`,
+  );
 };
 
 const hideAddPreview = () => {
@@ -3403,6 +3478,7 @@ const addPreviewStaticStyle = computed<CSSProperties>(() => {
     width: `${roundToPx(meta.defaultSize.w)}px`,
     height: `${roundToPx(meta.defaultSize.h)}px`,
     zIndex: Z_LAYER.outline,
+    '--preview-move-duration': `${PREVIEW_FRAME_INTERVAL}ms`,
   };
 });
 
@@ -3424,8 +3500,7 @@ const updatePreviewElements = (
     screen.y + height * zoomScale > viewport.top;
   const preview = addPreviewElement.value;
   if (preview) {
-    setPreviewStyle(preview, 'left', `${roundToPx(spot.x)}px`);
-    setPreviewStyle(preview, 'top', `${roundToPx(spot.y)}px`);
+    positionPreview(preview, spot);
     setPreviewStyle(preview, 'visibility', isVisible ? 'visible' : 'hidden');
   }
   const arrow = addPreviewArrowElement.value;
@@ -3546,7 +3621,7 @@ const onBlockPopupTopChange = (e: Event) => {
 
 // 候选改为缓存后，需在 popup 上侧开关/链接变化时显式刷新
 watch([popupTopOpen, linkedPairs], () => {
-  setPaperclipCandidates(computePaperclipCandidates());
+  setPaperclipCandidates(computePaperclipCandidates(adjacentPairIndexesOf(state.items)));
 });
 
 interface ScreenRect {
@@ -4856,6 +4931,7 @@ onMounted(() => {
 onUnmounted(() => {
   abortTouchGestures();
   cancelPreviewFrame();
+  if (previewTransitionRafId) cancelAnimationFrame(previewTransitionRafId);
   containerObserver?.disconnect();
   containerObserver = null;
   hoverPointerQuery.removeEventListener('change', syncHoverPointer);
@@ -5179,16 +5255,19 @@ defineExpose({
 /* 预览框尺寸与 z 由 addPreviewStaticStyle 提供 */
 .add-preview {
   position: absolute;
+  left: 0;
+  top: 0;
   visibility: hidden;
   border: 2px dashed rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.08);
   pointer-events: none;
   box-sizing: border-box;
   transition:
+    transform var(--preview-move-duration) linear,
     width 0.15s cubic-bezier(0.2, 0, 0, 1),
     height 0.15s cubic-bezier(0.2, 0, 0, 1);
 
-  will-change: width, height;
+  will-change: transform, width, height;
 }
 .add-preview-label {
   position: absolute;
