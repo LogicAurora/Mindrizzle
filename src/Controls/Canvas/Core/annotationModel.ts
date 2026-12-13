@@ -18,6 +18,9 @@ export interface AnnotationStroke {
   id: string;
   kind: 'stroke';
   points: Point[];
+  pressure?: number[];
+  width?: number;
+  opacity?: number;
   color?: string;
 }
 
@@ -43,6 +46,7 @@ export interface AnnotationText {
   text: string;
   width?: number;
   fontSize?: number;
+  rotation?: number;
   color?: string;
 }
 
@@ -60,11 +64,24 @@ export type AnnotationPatch = Partial<ConnectorStyle> & {
   color?: string;
   text?: string;
   fontSize?: number;
+  width?: number;
+  opacity?: number;
+  rotation?: number;
 };
 
 export interface AnnotationBlock {
   uuid: string;
   rect: Rect;
+}
+
+export interface AnnotationBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  rotation: number;
 }
 
 export interface ConnectorPath {
@@ -267,6 +284,61 @@ const textBoxOf = (item: AnnotationText): Rect => {
   return { x: item.x, y: item.y, w: width, h: lines * fontSize * TEXT_LINE_HEIGHT };
 };
 
+export const boundsOfAnnotation = (
+  item: AnnotationItem,
+  blockMap: Map<string, Rect>,
+): AnnotationBounds | null => {
+  if (item.kind === 'text') {
+    const box = textBoxOf(item);
+    return {
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
+      cx: box.x + box.w / 2,
+      cy: box.y + box.h / 2,
+      rotation: item.rotation ?? 0,
+    };
+  }
+  if (item.kind === 'stroke') {
+    if (item.points.length === 0) return null;
+    const xs = item.points.map((point) => point.x);
+    const ys = item.points.map((point) => point.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    const right = Math.max(...xs);
+    const bottom = Math.max(...ys);
+    return {
+      x,
+      y,
+      w: Math.max(right - x, 1),
+      h: Math.max(bottom - y, 1),
+      cx: (x + right) / 2,
+      cy: (y + bottom) / 2,
+      rotation: 0,
+    };
+  }
+  const from = blockMap.get(item.fromUuid);
+  const to = blockMap.get(item.toUuid);
+  if (!from || !to) return null;
+  const path = connectorPathOf(from, to, item);
+  const xs = path.samples.map((point) => point.x);
+  const ys = path.samples.map((point) => point.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const right = Math.max(...xs);
+  const bottom = Math.max(...ys);
+  return {
+    x,
+    y,
+    w: Math.max(right - x, 1),
+    h: Math.max(bottom - y, 1),
+    cx: (x + right) / 2,
+    cy: (y + bottom) / 2,
+    rotation: 0,
+  };
+};
+
 const isPointInTextBox = (point: Point, item: AnnotationText): boolean => {
   const box = textBoxOf(item);
   return (
@@ -323,11 +395,27 @@ const normalizeStroke = (raw: any): AnnotationStroke | null => {
   if (!Array.isArray(raw?.points)) return null;
   const points: Point[] = (raw.points as unknown[]).filter(isFinitePoint);
   if (points.length < 2) return null;
+  const pressure = Array.isArray(raw.pressure)
+    ? raw.pressure
+        .filter((value: unknown) => typeof value === 'number' && Number.isFinite(value))
+        .map((value: number) => clamp01(value))
+    : undefined;
+  const width =
+    typeof raw.width === 'number' && Number.isFinite(raw.width)
+      ? Math.min(32, Math.max(1, raw.width))
+      : undefined;
+  const opacity =
+    typeof raw.opacity === 'number' && Number.isFinite(raw.opacity)
+      ? clamp01(raw.opacity)
+      : undefined;
   // 外部文件可能被手改，所以坐标必须重建成新对象
   return {
     id: String(raw.id),
     kind: 'stroke',
     points: points.map((point) => ({ x: point.x, y: point.y })),
+    pressure,
+    width,
+    opacity,
     color: normalizeColor(raw.color),
   };
 };
@@ -343,6 +431,8 @@ const normalizeText = (raw: any): AnnotationText | null => {
     typeof raw.width === 'number' && Number.isFinite(raw.width) && raw.width > 0
       ? raw.width
       : undefined;
+  const rotation =
+    typeof raw.rotation === 'number' && Number.isFinite(raw.rotation) ? raw.rotation : undefined;
   return {
     id: String(raw.id),
     kind: 'text',
@@ -351,6 +441,7 @@ const normalizeText = (raw: any): AnnotationText | null => {
     text: raw.text.slice(0, MAX_TEXT_LENGTH),
     width,
     fontSize,
+    rotation,
     color: normalizeColor(raw.color),
   };
 };

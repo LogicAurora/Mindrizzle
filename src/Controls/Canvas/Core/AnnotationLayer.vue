@@ -7,11 +7,62 @@
       :class="{ 'annotation-selected': shape.id === selectedId }"
       :style="colorStyleOf(shape)"
     >
-      <path class="annotation-path" :d="shape.d" />
+      <template v-if="shape.segments">
+        <path
+          v-for="(segment, index) in shape.segments"
+          :key="index"
+          class="annotation-path"
+          :d="segment.d"
+          :style="{ strokeWidth: `${segment.width}px` }"
+          :opacity="segment.opacity"
+        />
+      </template>
+      <path
+        v-else
+        class="annotation-path"
+        :d="shape.d"
+        :style="{ strokeWidth: `${shape.width ?? props.strokeWidth}px` }"
+        :opacity="shape.opacity"
+      />
       <polygon v-if="shape.arrow" class="annotation-arrow" :points="shape.arrow" />
     </g>
+    <g v-if="selectedBounds && tool === 'select'" class="annotation-selection">
+      <rect
+        :x="selectedBounds.x"
+        :y="selectedBounds.y"
+        :width="selectedBounds.w"
+        :height="selectedBounds.h"
+        :transform="selectedTransform"
+        class="annotation-selection-box"
+      />
+      <circle
+        v-for="handle in selectedHandles"
+        :key="handle.key"
+        :cx="handle.x"
+        :cy="handle.y"
+        r="4"
+        :transform="selectedTransform"
+        class="annotation-selection-handle"
+      />
+    </g>
     <g v-if="draftShape" class="annotation-shape" :style="colorStyleOf(draftShape)">
-      <path class="annotation-path annotation-draft" :d="draftShape.d" />
+      <template v-if="draftShape.segments">
+        <path
+          v-for="(segment, index) in draftShape.segments"
+          :key="index"
+          class="annotation-path annotation-draft"
+          :d="segment.d"
+          :style="{ strokeWidth: `${segment.width}px` }"
+          :opacity="segment.opacity"
+        />
+      </template>
+      <path
+        v-else
+        class="annotation-path annotation-draft"
+        :d="draftShape.d"
+        :style="{ strokeWidth: `${draftShape.width ?? props.strokeWidth}px` }"
+        :opacity="draftShape.opacity"
+      />
       <polygon
         v-if="draftShape.arrow"
         class="annotation-arrow annotation-draft"
@@ -53,9 +104,22 @@
     <div
       v-if="active"
       class="annotation-catcher"
-      :class="{ 'annotation-catcher--select': tool === 'select' }"
+      data-cursor="crosshair"
       :style="{ zIndex: Z_LAYER.annotationCatcher }"
       @pointerdown="onPointerDown"
+      @mousedown.stop
+      @click.stop
+    />
+  </Teleport>
+  <Teleport to=".canvas-container" defer>
+    <div
+      v-for="handle in tool === 'select' && selectedId ? selectedHandles : []"
+      :key="`resize-${handle.key}`"
+      class="annotation-resize-hit-target"
+      :data-cursor="handle.cursor"
+      :style="selectionHandleStyleOf(handle)"
+      aria-hidden="true"
+      @pointerdown.stop="startResize($event, handle)"
       @mousedown.stop
       @click.stop
     />
@@ -65,15 +129,23 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 
+import {
+  smoothPressureStrokeWasm,
+  transformAnnotationPointsWasm,
+} from '../../../utils/canvasGeometryWasm.ts';
 import { generateBlockUuid } from '../../../utils/blockUuid.ts';
 import type { Point } from '../../../utils/canvasCoords.ts';
 import {
   arrowHeadOf,
+  boundsOfAnnotation,
   connectorPathOf,
   DEFAULT_TEXT_FONT_SIZE,
   DEFAULT_TEXT_WIDTH,
   hitAnnotationId,
+  MAX_TEXT_FONT_SIZE,
+  MIN_TEXT_FONT_SIZE,
   previewConnectorPath,
+  type AnnotationBounds,
   type AnnotationBlock,
   type AnnotationConnector,
   type AnnotationItem,
@@ -91,6 +163,8 @@ const props = defineProps<{
   zoom: number;
   color: string;
   selectedId: string | null;
+  strokeWidth: number;
+  speedEnabled: boolean;
   toContent: (clientX: number, clientY: number) => Point | null;
   toViewport: (x: number, y: number) => Point;
 }>();
@@ -107,31 +181,156 @@ interface RenderedShape {
   d: string;
   arrow: string | null;
   color?: string;
+  width?: number;
+  opacity?: number;
+  segments?: { d: string; width: number; opacity: number }[];
+}
+
+interface SelectionHandle {
+  key: 'nw' | 'ne' | 'se' | 'sw';
+  x: number;
+  y: number;
+  corner: 'nw' | 'ne' | 'se' | 'sw';
+  cursor: 'nwse-resize' | 'nesw-resize';
+}
+
+type SelectionCorner = SelectionHandle['corner'];
+
+interface SelectionSession {
+  id: string;
+  mode: 'move' | 'resize';
+  start: Point;
+  original: AnnotationItem;
+  corner?: SelectionCorner;
+}
+
+interface ResizeInput {
+  bounds: AnnotationBounds;
+  scaleX: number;
+  scaleY: number;
+  corner: SelectionCorner;
 }
 
 const ERASE_TOLERANCE = 10;
-// 视觉上连续即可，所以按屏幕像素折算到 content 单位
+const SELECTION_HANDLE_TOLERANCE = 8;
 const MIN_POINT_STEP = 2;
+const SPEED_REFERENCE_PX_MS = 0.35;
+const MIN_SPEED_WEIGHT = 0.12;
+const SPEED_WEIGHT_SMOOTHING = 0.15;
 
 const draft = ref<AnnotationItem | null>(null);
+const draftRevision = ref(0);
 const previewPoint = ref<Point | null>(null);
 const textDraft = ref<AnnotationText | null>(null);
 const editingId = ref<string | null>(null);
 const editingText = ref('');
 const editorEl = ref<HTMLTextAreaElement | null>(null);
 let isDrawing = false;
-let penRafId = 0;
-let pendingPoint: Point | null = null;
+let lastPenPoint: Point | null = null;
+let lastPenTime = 0;
+let lastSpeedWeight = 0.5;
+let selectionSession: SelectionSession | null = null;
+let resizeFrameId = 0;
+let pendingResizePoint: Point | null = null;
 
 const blockMap = computed(() => new Map(props.blocks.map(({ uuid, rect }) => [uuid, rect])));
+
+const selectedBounds = computed(() => {
+  if (!props.selectedId) return null;
+  const item = props.items.find((current) => current.id === props.selectedId);
+  return item ? boundsOfAnnotation(item, blockMap.value) : null;
+});
+
+const selectedTransform = computed(() => {
+  const bounds = selectedBounds.value;
+  if (!bounds || !bounds.rotation) return undefined;
+  return `rotate(${(bounds.rotation * 180) / Math.PI} ${bounds.cx} ${bounds.cy})`;
+});
+
+const selectedHandles = computed<SelectionHandle[]>(() => {
+  const bounds = selectedBounds.value;
+  if (!bounds) return [];
+  return [
+    { key: 'nw', x: bounds.x, y: bounds.y, corner: 'nw', cursor: 'nwse-resize' },
+    { key: 'ne', x: bounds.x + bounds.w, y: bounds.y, corner: 'ne', cursor: 'nesw-resize' },
+    {
+      key: 'se',
+      x: bounds.x + bounds.w,
+      y: bounds.y + bounds.h,
+      corner: 'se',
+      cursor: 'nwse-resize',
+    },
+    { key: 'sw', x: bounds.x, y: bounds.y + bounds.h, corner: 'sw', cursor: 'nesw-resize' },
+  ];
+});
+
+const selectionHandleStyleOf = (handle: SelectionHandle) => {
+  const bounds = selectedBounds.value;
+  if (!bounds) return {};
+  const angle = bounds.rotation;
+  const offsetX = handle.x - bounds.cx;
+  const offsetY = handle.y - bounds.cy;
+  const point = props.toViewport(
+    bounds.cx + offsetX * Math.cos(angle) - offsetY * Math.sin(angle),
+    bounds.cy + offsetX * Math.sin(angle) + offsetY * Math.cos(angle),
+  );
+  const size = SELECTION_HANDLE_TOLERANCE * 2;
+  return {
+    left: `${point.x}px`,
+    top: `${point.y}px`,
+    width: `${size}px`,
+    height: `${size}px`,
+    zIndex: Z_LAYER.annotationSelectionHandles,
+  };
+};
 
 const colorStyleOf = (shape: RenderedShape): Record<string, string> | undefined =>
   shape.color ? { '--annotation-color': shape.color } : undefined;
 
+const smoothedPressureOf = (pressure: number[] | undefined, segmentIndex: number): number => {
+  if (!pressure) return 0.5;
+  const start = Math.max(0, segmentIndex - 2);
+  const end = Math.min(pressure.length - 1, segmentIndex + 3);
+  let total = 0;
+  let count = 0;
+  for (let index = start; index <= end; index++) {
+    total += pressure[index];
+    count++;
+  }
+  return count > 0 ? total / count : 0.5;
+};
+
 const strokeShapeOf = (item: AnnotationStroke): RenderedShape | null => {
+  const width = item.width ?? props.strokeWidth;
+  const opacity = item.opacity ?? 1;
+  if (item.points.length === 1) {
+    const point = item.points[0];
+    return {
+      id: item.id,
+      d: `M ${point.x} ${point.y} l 0.01 0.01`,
+      arrow: null,
+      color: item.color,
+      width,
+      opacity,
+    };
+  }
   if (item.points.length < 2) return null;
-  const d = item.points.map((point) => `${Math.round(point.x)} ${Math.round(point.y)}`).join(' L ');
-  return { id: item.id, d: `M ${d}`, arrow: null, color: item.color };
+  if (!item.pressure || item.pressure.length !== item.points.length) {
+    const d = item.points
+      .map((point) => `${Math.round(point.x)} ${Math.round(point.y)}`)
+      .join(' L ');
+    return { id: item.id, d: `M ${d}`, arrow: null, color: item.color, width, opacity };
+  }
+  const segments = item.points.slice(1).map((point, index) => {
+    const previous = item.points[index];
+    const pressure = smoothedPressureOf(item.pressure, index);
+    return {
+      d: `M ${previous.x} ${previous.y} L ${point.x} ${point.y}`,
+      width: Math.max(0.5, width * (0.2 + pressure * 2.8)),
+      opacity,
+    };
+  });
+  return { id: item.id, d: '', arrow: null, color: item.color, width, opacity, segments };
 };
 
 const connectorShapeOf = (item: AnnotationConnector): RenderedShape | null => {
@@ -163,11 +362,16 @@ const textItems = computed<AnnotationText[]>(() => {
 });
 
 const textStyleOf = (item: AnnotationText): Record<string, string> => {
+  const width = item.width ?? DEFAULT_TEXT_WIDTH;
+  const fontSize = item.fontSize ?? DEFAULT_TEXT_FONT_SIZE;
+  const rotation = item.rotation ?? 0;
   const style: Record<string, string> = {
     left: `${item.x}px`,
     top: `${item.y}px`,
-    width: `${item.width ?? DEFAULT_TEXT_WIDTH}px`,
-    fontSize: `${item.fontSize ?? DEFAULT_TEXT_FONT_SIZE}px`,
+    width: `${width}px`,
+    fontSize: `${fontSize}px`,
+    transformOrigin: `${width / 2}px ${fontSize * 0.7}px`,
+    transform: `rotate(${(rotation * 180) / Math.PI}deg)`,
   };
   if (item.color) style['--annotation-color'] = item.color;
   return style;
@@ -252,6 +456,7 @@ const commitTextEdit = () => finishTextEdit(true);
 const cancelTextEdit = () => finishTextEdit(false);
 
 const draftShape = computed<RenderedShape | null>(() => {
+  void draftRevision.value;
   const item = draft.value;
   if (!item) return null;
   if (item.kind === 'stroke') return strokeShapeOf(item);
@@ -294,32 +499,99 @@ const eraseAt = (point: Point) => {
   if (id) emit('erase', id);
 };
 
-const flushPenPoint = () => {
-  penRafId = 0;
-  const point = pendingPoint;
-  pendingPoint = null;
+const smoothStroke = (item: AnnotationStroke): AnnotationStroke => {
+  if (!item.pressure || item.pressure.length !== item.points.length) return item;
+  const input = new Float64Array(item.points.length * 3);
+  item.points.forEach((point, index) => {
+    input[index * 3] = point.x;
+    input[index * 3 + 1] = point.y;
+    input[index * 3 + 2] = item.pressure?.[index] ?? 0.5;
+  });
+  const output = smoothPressureStrokeWasm(input, 0.18);
+  const points: Point[] = [];
+  const pressure: number[] = [];
+  for (let index = 0; index < output.length / 3; index++) {
+    points.push({ x: output[index * 3], y: output[index * 3 + 1] });
+    pressure.push(output[index * 3 + 2]);
+  }
+  return { ...item, points, pressure };
+};
+
+const transformStroke = (
+  item: AnnotationStroke,
+  bounds: { cx: number; cy: number },
+  scaleX: number,
+  scaleY: number,
+  rotation: number,
+  translateX: number,
+  translateY: number,
+): AnnotationStroke => {
+  const input = new Float64Array(item.points.length * 3);
+  item.points.forEach((point, index) => {
+    input[index * 3] = point.x;
+    input[index * 3 + 1] = point.y;
+    input[index * 3 + 2] = item.pressure?.[index] ?? 0.5;
+  });
+  const output = transformAnnotationPointsWasm(
+    input,
+    bounds.cx,
+    bounds.cy,
+    scaleX,
+    scaleY,
+    rotation,
+    translateX,
+    translateY,
+  );
+  const points: Point[] = [];
+  for (let index = 0; index < output.length / 3; index++) {
+    points.push({ x: output[index * 3], y: output[index * 3 + 1] });
+  }
+  return { ...item, points };
+};
+
+const speedWeightOf = (point: Point, event: PointerEvent): number => {
+  if (!props.speedEnabled || !lastPenPoint || lastPenTime <= 0) return 0.5;
+  const elapsed = Math.max(1, event.timeStamp - lastPenTime);
+  const pointDistance = Math.hypot(point.x - lastPenPoint.x, point.y - lastPenPoint.y) * props.zoom;
+  const movementDistance = Math.hypot(event.movementX, event.movementY);
+  const visualDistance = Math.max(pointDistance, movementDistance);
+  const speed = visualDistance / elapsed;
+  const target = 1 - Math.min(1, speed / SPEED_REFERENCE_PX_MS);
+  const weight = Math.max(
+    MIN_SPEED_WEIGHT,
+    lastSpeedWeight * SPEED_WEIGHT_SMOOTHING + target * (1 - SPEED_WEIGHT_SMOOTHING),
+  );
+  lastSpeedWeight = weight;
+  return weight;
+};
+
+const appendPenPoint = (point: Point, event: PointerEvent) => {
   const item = draft.value;
-  if (!item || item.kind !== 'stroke' || !point) return;
+  if (!item || item.kind !== 'stroke') return;
   const last = item.points[item.points.length - 1];
   if (Math.hypot(point.x - last.x, point.y - last.y) * props.zoom < MIN_POINT_STEP) return;
   item.points.push(point);
+  if (item.pressure) item.pressure.push(speedWeightOf(point, event));
+  lastPenPoint = point;
+  lastPenTime = event.timeStamp;
+  draftRevision.value++;
 };
 
-const queuePenPoint = (point: Point) => {
-  pendingPoint = point;
-  if (penRafId) return;
-  penRafId = requestAnimationFrame(flushPenPoint);
-};
-
-const startDraw = (point: Point) => {
+const startDraw = (point: Point, event: PointerEvent) => {
   isDrawing = true;
   if (props.tool === 'pen') {
     draft.value = {
       id: generateBlockUuid(),
       kind: 'stroke',
       points: [point],
+      pressure: props.speedEnabled ? [0.5] : undefined,
+      width: props.strokeWidth,
       color: props.color,
     };
+    lastPenPoint = point;
+    lastPenTime = event.timeStamp;
+    lastSpeedWeight = 0.5;
+    draftRevision.value++;
     return;
   }
   const shape = props.tool;
@@ -358,7 +630,7 @@ const unwatchDrawSession = () => {
 };
 
 const onPointerDown = (e: PointerEvent) => {
-  if (!props.active || e.button !== 0) return;
+  if (!props.active || !e.isTrusted || e.button !== 0) return;
   const point = props.toContent(e.clientX, e.clientY);
   if (!point) return;
   e.preventDefault();
@@ -368,7 +640,25 @@ const onPointerDown = (e: PointerEvent) => {
     return;
   }
   if (props.tool === 'select') {
-    emit('select', hitAnnotationId(hitInputOf(point)));
+    const id = hitAnnotationId(hitInputOf(point));
+    emit('select', id);
+    if (!id) return;
+    const item = props.items.find((current) => current.id === id);
+    const bounds = item ? boundsOfAnnotation(item, blockMap.value) : null;
+    if (!item || !bounds) return;
+    const tolerance = SELECTION_HANDLE_TOLERANCE / props.zoom;
+    let mode: 'move' | 'resize' = 'move';
+    let corner: SelectionCorner | undefined;
+    const handle = selectedHandles.value.find(
+      (candidate) => Math.hypot(point.x - candidate.x, point.y - candidate.y) <= tolerance,
+    );
+    if (handle) {
+      mode = 'resize';
+      corner = handle.corner;
+    }
+    selectionSession = { id, mode, start: point, original: item, corner };
+    isDrawing = true;
+    watchDrawSession();
     return;
   }
   if (props.tool === 'text') {
@@ -403,36 +693,164 @@ const onPointerDown = (e: PointerEvent) => {
     isDrawing = true;
     eraseAt(point);
   } else {
-    startDraw(point);
+    startDraw(point, e);
   }
   if (isDrawing) watchDrawSession();
 };
 
+const startResize = (event: PointerEvent, handle: SelectionHandle) => {
+  if (
+    !props.active ||
+    props.tool !== 'select' ||
+    !event.isTrusted ||
+    event.button !== 0 ||
+    !props.selectedId
+  )
+    return;
+  const point = props.toContent(event.clientX, event.clientY);
+  const item = props.items.find((current) => current.id === props.selectedId);
+  if (!point || !item) return;
+  event.preventDefault();
+  selectionSession = {
+    id: item.id,
+    mode: 'resize',
+    start: point,
+    original: item,
+    corner: handle.corner,
+  };
+  isDrawing = true;
+  watchDrawSession();
+};
+
+const resizedTextOf = (original: AnnotationText, input: ResizeInput): AnnotationText => {
+  const { bounds, scaleX, scaleY, corner } = input;
+  const resizedText = {
+    ...original,
+    width: Math.max(120, (original.width ?? DEFAULT_TEXT_WIDTH) * scaleX),
+    fontSize: Math.min(
+      MAX_TEXT_FONT_SIZE,
+      Math.max(MIN_TEXT_FONT_SIZE, (original.fontSize ?? DEFAULT_TEXT_FONT_SIZE) * scaleY),
+    ),
+  };
+  const resizedBounds = boundsOfAnnotation(resizedText, blockMap.value);
+  return {
+    ...resizedText,
+    x: corner.includes('w') ? bounds.x + bounds.w - resizedText.width : bounds.x,
+    y: corner.includes('n') && resizedBounds ? bounds.y + bounds.h - resizedBounds.h : bounds.y,
+  };
+};
+
+const resizedStrokeOf = (original: AnnotationStroke, input: ResizeInput): AnnotationStroke => {
+  const { bounds, scaleX, scaleY, corner } = input;
+  const anchorX = corner.includes('w') ? bounds.x + bounds.w : bounds.x;
+  const anchorY = corner.includes('n') ? bounds.y + bounds.h : bounds.y;
+  const translateX = (anchorX - bounds.cx) * (1 - scaleX);
+  const translateY = (anchorY - bounds.cy) * (1 - scaleY);
+  return transformStroke(original, bounds, scaleX, scaleY, 0, translateX, translateY);
+};
+
+const resizeSelectedAnnotation = (session: SelectionSession, dx: number, dy: number) => {
+  const bounds = boundsOfAnnotation(session.original, blockMap.value);
+  if (!bounds || session.mode !== 'resize') return;
+  const corner = session.corner ?? 'se';
+  const signX = corner.includes('e') ? 1 : -1;
+  const signY = corner.includes('s') ? 1 : -1;
+  const scaleX = Math.max(0.1, (bounds.w + dx * signX) / Math.max(bounds.w, 1));
+  const scaleY = Math.max(0.1, (bounds.h + dy * signY) / Math.max(bounds.h, 1));
+  const input = { bounds, scaleX, scaleY, corner };
+  if (session.original.kind === 'text') {
+    emit('update', resizedTextOf(session.original, input));
+  } else if (session.original.kind === 'stroke') {
+    emit('update', resizedStrokeOf(session.original, input));
+  }
+};
+
+const applyPendingResize = () => {
+  const clientPoint = pendingResizePoint;
+  pendingResizePoint = null;
+  const session = selectionSession;
+  if (!clientPoint || !isDrawing || !session || session.mode !== 'resize') return;
+  const point = props.toContent(clientPoint.x, clientPoint.y);
+  if (point)
+    resizeSelectedAnnotation(session, point.x - session.start.x, point.y - session.start.y);
+};
+
+const scheduleResize = (event: PointerEvent) => {
+  pendingResizePoint = { x: event.clientX, y: event.clientY };
+  if (resizeFrameId) return;
+  resizeFrameId = requestAnimationFrame(() => {
+    resizeFrameId = 0;
+    applyPendingResize();
+  });
+};
+
+const flushResize = (event: PointerEvent) => {
+  pendingResizePoint = { x: event.clientX, y: event.clientY };
+  if (resizeFrameId) cancelAnimationFrame(resizeFrameId);
+  resizeFrameId = 0;
+  applyPendingResize();
+};
+
+const cancelResize = () => {
+  if (resizeFrameId) cancelAnimationFrame(resizeFrameId);
+  resizeFrameId = 0;
+  pendingResizePoint = null;
+};
+
 const onPointerMove = (e: PointerEvent) => {
-  if (!isDrawing) return;
+  if (!isDrawing || !e.isTrusted) return;
+  const session = selectionSession;
+  if (session?.mode === 'resize') {
+    scheduleResize(e);
+    return;
+  }
   const point = props.toContent(e.clientX, e.clientY);
   if (!point) return;
+  if (session) {
+    const dx = point.x - session.start.x;
+    const dy = point.y - session.start.y;
+    const original = session.original;
+    if (session.mode === 'move') {
+      if (original.kind === 'text') {
+        emit('update', { ...original, x: original.x + dx, y: original.y + dy });
+      } else if (original.kind === 'stroke') {
+        emit('update', transformStroke(original, { cx: 0, cy: 0 }, 1, 1, 0, dx, dy));
+      }
+    }
+    return;
+  }
   if (props.tool === 'eraser') {
     eraseAt(point);
     return;
   }
   const item = draft.value;
   if (!item) return;
-  if (item.kind === 'stroke') queuePenPoint(point);
-  else if (item.kind === 'connector') previewPoint.value = point;
+  if (item.kind === 'stroke') {
+    appendPenPoint(point, e);
+  } else if (item.kind === 'connector') previewPoint.value = point;
 };
 
 const onPointerUp = (e: PointerEvent) => {
-  if (!isDrawing) return;
+  if (!isDrawing || !e.isTrusted) return;
+  if (selectionSession?.mode === 'resize') flushResize(e);
   isDrawing = false;
   unwatchDrawSession();
-  flushPenPoint();
+  if (selectionSession) {
+    selectionSession = null;
+    lastPenPoint = null;
+    return;
+  }
+  if (props.tool === 'pen') {
+    const finalPoint = props.toContent(e.clientX, e.clientY);
+    if (finalPoint) appendPenPoint(finalPoint, e);
+  }
+  lastPenPoint = null;
   const item = draft.value;
   draft.value = null;
   previewPoint.value = null;
   if (!item) return;
   if (item.kind === 'stroke') {
-    if (item.points.length >= 2) emit('create', item);
+    if (item.points.length >= 2) emit('create', smoothStroke(item));
     return;
   }
   if (item.kind !== 'connector') return;
@@ -456,8 +874,8 @@ watch(
 );
 
 onUnmounted(() => {
+  cancelResize();
   unwatchDrawSession();
-  if (penRafId) cancelAnimationFrame(penRafId);
   if (editingId.value) finishTextEdit(false);
 });
 </script>
@@ -485,6 +903,21 @@ onUnmounted(() => {
   fill: var(--annotation-color, rgb(var(--v-theme-error)));
 }
 
+.annotation-selection-box {
+  fill: none;
+  stroke: rgb(var(--v-theme-primary));
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.annotation-selection-handle {
+  fill: rgb(var(--v-theme-surface));
+  stroke: rgb(var(--v-theme-primary));
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
 .annotation-selected .annotation-path {
   stroke-width: 3.5;
 }
@@ -504,8 +937,10 @@ onUnmounted(() => {
   cursor: crosshair;
 }
 
-.annotation-catcher--select {
-  cursor: default;
+.annotation-resize-hit-target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
 }
 
 .annotation-text-layer {

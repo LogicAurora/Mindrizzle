@@ -335,6 +335,7 @@ onUnmounted(() => window.removeEventListener('Mindrizzle:scrollbar-drag', onScro
           </BlockHandleAdd>
           <BlockHandleDraggable
             class="block-handle-btn block-handle-drag"
+            data-cursor="drag"
             @pointerdown.prevent="onDragPointerDown"
           >
             <v-icon :icon="mdiDragVerticalVariant" size="20" />

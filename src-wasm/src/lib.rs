@@ -74,6 +74,74 @@ pub fn adjacent_pairs(rectangles: Float64Array, tolerance: f64) -> Result<Uint32
     Ok(output)
 }
 
+#[wasm_bindgen]
+pub fn smooth_pressure_stroke(points: Float64Array, smoothing: f64) -> Result<Float64Array, JsValue> {
+    if points.length() % 3 != 0 {
+        return Err(JsValue::from_str("笔迹数据长度必须是 3 的倍数"));
+    }
+    if !smoothing.is_finite() || !(0.0..=1.0).contains(&smoothing) {
+        return Err(JsValue::from_str("平滑系数必须在 0 到 1 之间"));
+    }
+    let mut values = vec![0.0; points.length() as usize];
+    points.copy_to(&mut values);
+    if values.chunks_exact(3).any(|point| point.iter().take(3).any(|value| !value.is_finite())) {
+        return Err(JsValue::from_str("笔迹坐标必须有限"));
+    }
+    let mut smoothed = values.clone();
+    for _ in 0..2 {
+        for index in 1..smoothed.len() / 3 - 1 {
+            let previous = index * 3 - 3;
+            let current = index * 3;
+            let next = index * 3 + 3;
+            for offset in 0..3 {
+                smoothed[current + offset] =
+                    smoothed[current + offset] * (1.0 - smoothing)
+                        + (smoothed[previous + offset] + smoothed[next + offset]) * smoothing * 0.5;
+            }
+        }
+    }
+    Ok(Float64Array::from(smoothed.as_slice()))
+}
+
+#[wasm_bindgen]
+pub fn transform_annotation_points(
+    points: Float64Array,
+    origin_x: f64,
+    origin_y: f64,
+    scale_x: f64,
+    scale_y: f64,
+    rotation: f64,
+    translate_x: f64,
+    translate_y: f64,
+) -> Result<Float64Array, JsValue> {
+    if points.length() % 3 != 0 {
+        return Err(JsValue::from_str("笔迹数据长度必须是 3 的倍数"));
+    }
+    let mut values = vec![0.0; points.length() as usize];
+    points.copy_to(&mut values);
+    if values.iter().any(|value| !value.is_finite())
+        || [origin_x, origin_y, scale_x, scale_y, rotation, translate_x, translate_y]
+            .iter()
+            .any(|value| !value.is_finite())
+    {
+        return Err(JsValue::from_str("变换参数必须有限"));
+    }
+    if scale_x <= 0.0 || scale_y <= 0.0 {
+        return Err(JsValue::from_str("缩放比例必须为正数"));
+    }
+    let cosine = rotation.cos();
+    let sine = rotation.sin();
+    for point in values.chunks_exact_mut(3) {
+        let scaled_x = (point[0] - origin_x) * scale_x;
+        let scaled_y = (point[1] - origin_y) * scale_y;
+        let x = scaled_x * cosine - scaled_y * sine + origin_x + translate_x;
+        let y = scaled_x * sine + scaled_y * cosine + origin_y + translate_y;
+        point[0] = x;
+        point[1] = y;
+    }
+    Ok(Float64Array::from(values.as_slice()))
+}
+
 fn edges_of(values: &[f64]) -> (Vec<Edge>, Vec<Edge>) {
     let edge_capacity = values.len() / 2;
     let mut vertical = Vec::with_capacity(edge_capacity);

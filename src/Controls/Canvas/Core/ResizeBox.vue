@@ -206,6 +206,7 @@ defineExpose({ rootEl });
           class="handle"
           :class="`handle-${h}`"
           :data-uuid="uuid"
+          :data-cursor="CURSOR[h as Handle]"
           :style="handleStyle(h)"
           @pointerdown.prevent.stop="onHandleDown(h, $event)"
           @mousedown.prevent.stop

@@ -2,61 +2,49 @@
   <SideToolbar :visible="visible">
     <v-btn
       v-tooltip:left="'选择并编辑批注'"
-      :color="tool === 'select' ? 'primary' : undefined"
+      :color="colorOf('select')"
+      :variant="variantOf('select')"
       :icon="mdiCursorDefault"
-      variant="text"
       size="small"
       @click="emit('set-tool', 'select')"
     />
     <v-btn
       v-tooltip:left="'自由绘制'"
-      :color="tool === 'pen' ? 'primary' : undefined"
+      :color="colorOf('pen')"
+      :variant="variantOf('pen')"
       :icon="mdiFountainPen"
-      variant="text"
       size="small"
       @click="emit('set-tool', 'pen')"
     />
-    <v-menu location="left" offset="8">
-      <template #activator="{ props: connectorProps }">
-        <v-btn
-          v-bind="connectorProps"
-          v-tooltip:left="'连接块'"
-          :color="connectorOptionOf(tool) ? 'primary' : undefined"
-          :icon="connectorOptionOf(tool)?.icon ?? mdiVectorLine"
-          variant="text"
-          size="small"
-        />
-      </template>
-      <v-list density="compact" min-width="150">
-        <v-list-item
-          v-for="option in CONNECTOR_TOOLS"
-          :key="option.value"
-          :active="tool === option.value"
-          @click="emit('set-tool', option.value)"
-        >
-          <template #prepend>
-            <v-icon :icon="option.icon" />
-          </template>
-          <v-list-item-title>{{ option.title }}</v-list-item-title>
-        </v-list-item>
-      </v-list>
-    </v-menu>
-    <v-btn
-      v-tooltip:left="'添加文本框'"
-      :color="tool === 'text' ? 'primary' : undefined"
-      :icon="mdiFormatText"
-      variant="text"
-      size="small"
-      @click="emit('set-tool', 'text')"
-    />
     <v-btn
       v-tooltip:left="'擦除批注'"
-      :color="tool === 'eraser' ? 'primary' : undefined"
+      :color="colorOf('eraser')"
+      :variant="variantOf('eraser')"
       :icon="mdiEraser"
-      variant="text"
       size="small"
       @click="emit('set-tool', 'eraser')"
     />
+    <v-divider />
+    <v-btn
+      v-for="option in CONNECTOR_TOOLS"
+      :key="option.value"
+      v-tooltip:left="option.title"
+      :color="colorOf(option.value)"
+      :variant="variantOf(option.value)"
+      :icon="option.icon"
+      size="small"
+      @click="emit('set-tool', option.value)"
+    />
+    <v-divider />
+    <v-btn
+      v-tooltip:left="'添加文本框'"
+      :color="colorOf('text')"
+      :variant="variantOf('text')"
+      :icon="mdiFormatText"
+      size="small"
+      @click="emit('set-tool', 'text')"
+    />
+    <v-divider />
     <v-menu location="left" offset="8">
       <template #activator="{ props: colorProps }">
         <v-btn
@@ -84,135 +72,7 @@
         </div>
       </v-card>
     </v-menu>
-    <v-menu v-if="selected" location="left" offset="8" :close-on-content-click="false">
-      <template #activator="{ props: settingsProps }">
-        <v-btn
-          v-bind="settingsProps"
-          v-tooltip:left="'选中批注设置'"
-          :icon="mdiTuneVariant"
-          color="primary"
-          variant="text"
-          size="small"
-        />
-      </template>
-      <v-card class="annotation-menu-card annotation-settings">
-        <div class="annotation-panel__head">
-          <span>
-            {{
-              selected.kind === 'connector'
-                ? '连接线设置'
-                : selected.kind === 'text'
-                  ? '文本框设置'
-                  : '批注设置'
-            }}
-          </span>
-          <v-btn
-            v-tooltip:left="'取消选择'"
-            :icon="mdiClose"
-            variant="text"
-            size="x-small"
-            density="comfortable"
-            @click="emit('clear-selection')"
-          />
-        </div>
-        <div class="annotation-colors">
-          <button
-            v-for="swatch in ANNOTATION_COLORS"
-            :key="`selected-${swatch}`"
-            type="button"
-            class="annotation-color"
-            :class="{ 'annotation-color--active': selected.color === swatch }"
-            :style="{ background: swatch }"
-            :title="`颜色 ${swatch}`"
-            @click="emit('set-color', swatch)"
-          />
-        </div>
-        <template v-if="selected.kind === 'connector'">
-          <div class="annotation-panel__row">
-            <span class="annotation-panel__label">起点</span>
-            <v-btn
-              v-for="option in ANCHOR_OPTIONS"
-              :key="`from-${option.value}`"
-              v-tooltip:left="`起点${option.title}`"
-              :color="(selected.fromAnchor ?? 'auto') === option.value ? 'primary' : undefined"
-              :icon="option.icon"
-              variant="text"
-              size="x-small"
-              density="comfortable"
-              @click="emit('update-selected', { fromAnchor: option.value })"
-            />
-          </div>
-          <div class="annotation-panel__row">
-            <span class="annotation-panel__label">终点</span>
-            <v-btn
-              v-for="option in ANCHOR_OPTIONS"
-              :key="`to-${option.value}`"
-              v-tooltip:left="`终点${option.title}`"
-              :color="(selected.toAnchor ?? 'auto') === option.value ? 'primary' : undefined"
-              :icon="option.icon"
-              variant="text"
-              size="x-small"
-              density="comfortable"
-              @click="emit('update-selected', { toAnchor: option.value })"
-            />
-          </div>
-          <template v-if="selected.shape === 'curve'">
-            <div class="annotation-panel__row">
-              <span class="annotation-panel__label">弯曲</span>
-              <v-btn
-                v-for="option in BEND_OPTIONS"
-                :key="option.value"
-                v-tooltip:left="option.title"
-                :color="(selected.bend ?? 'auto') === option.value ? 'primary' : undefined"
-                :icon="option.icon"
-                variant="text"
-                size="x-small"
-                density="comfortable"
-                @click="emit('update-selected', { bend: option.value })"
-              />
-            </div>
-            <div class="annotation-panel__slider">
-              <v-slider
-                :model-value="selected.curvature ?? DEFAULT_CURVATURE"
-                :min="MIN_CURVATURE"
-                :max="1"
-                :step="0.1"
-                hide-details
-                density="compact"
-                @update:model-value="onCurvatureInput"
-              />
-            </div>
-          </template>
-        </template>
-        <template v-else-if="selected.kind === 'text'">
-          <v-textarea
-            label="文本框文本"
-            class="annotation-textarea"
-            v-model="selected.text"
-            rows="3"
-            placeholder="输入文本"
-            @input="onTextContentInput"
-          />
-          <div class="annotation-panel__row">
-            <span class="annotation-panel__label">字号</span>
-            <v-btn
-              v-for="size in FONT_SIZE_OPTIONS"
-              :key="size"
-              :color="
-                (selected.fontSize ?? DEFAULT_TEXT_FONT_SIZE) === size ? 'primary' : undefined
-              "
-              variant="text"
-              size="x-small"
-              density="comfortable"
-              @click="emit('update-selected', { fontSize: size })"
-            >
-              {{ size }}
-            </v-btn>
-          </div>
-        </template>
-      </v-card>
-    </v-menu>
-    <v-divider class="my-1" />
+    <v-divider />
     <v-btn
       v-tooltip:left="'清空批注'"
       :disabled="count === 0"
@@ -222,7 +82,7 @@
       size="small"
       @click="emit('clear')"
     />
-    <v-divider class="my-1" />
+    <v-divider />
     <v-btn
       v-tooltip:left="'退出批注'"
       :icon="mdiClose"
@@ -230,61 +90,107 @@
       size="small"
       @click="emit('exit')"
     />
+    <!-- 选中项与笔触参数直接铺在工具条左侧，不再藏进二级菜单 -->
+    <AnnotationPanel
+      v-if="!isCompact && canShowPanel"
+      class="annotation-side-panel"
+      :selected="selected"
+      :tool="tool"
+      :stroke-width="strokeWidth"
+      :speed-enabled="speedEnabled"
+      @set-color="emit('set-color', $event)"
+      @set-stroke-width="emit('set-stroke-width', $event)"
+      @set-speed-enabled="emit('set-speed-enabled', $event)"
+      @update-selected="emit('update-selected', $event)"
+      @clear-selection="emit('clear-selection')"
+    />
+    <!-- 窄屏下工具条只占一行，参数卡片改由 dialog 承载，避免盖住画布 -->
+    <v-btn
+      v-else-if="isCompact && canShowPanel"
+      v-tooltip:left="'批注参数'"
+      :icon="mdiTune"
+      variant="text"
+      size="small"
+      @click="compactPanelOpen = true"
+    />
+    <v-dialog v-if="isCompact" v-model="compactPanelOpen" max-width="360" scrollable>
+      <AnnotationPanel
+        v-if="canShowPanel"
+        :selected="selected"
+        :tool="tool"
+        :stroke-width="strokeWidth"
+        :speed-enabled="speedEnabled"
+        @set-color="emit('set-color', $event)"
+        @set-stroke-width="emit('set-stroke-width', $event)"
+        @set-speed-enabled="emit('set-speed-enabled', $event)"
+        @update-selected="emit('update-selected', $event)"
+        @clear-selection="emit('clear-selection')"
+      />
+    </v-dialog>
   </SideToolbar>
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useDisplay } from 'vuetify';
 import {
-  mdiArrowDownBold,
-  mdiArrowLeftBold,
-  mdiArrowLeftRight,
-  mdiArrowRightBold,
   mdiArrowTopRight,
-  mdiArrowUpBold,
-  mdiArrowUpDown,
-  mdiAutoFix,
   mdiClose,
   mdiCursorDefault,
   mdiDeleteSweep,
   mdiEraser,
   mdiFormatText,
   mdiFountainPen,
-  mdiTuneVariant,
+  mdiTune,
   mdiVectorCurve,
   mdiVectorLine,
 } from '@mdi/js';
 
+import AnnotationPanel from './AnnotationPanel.vue';
 import SideToolbar from './Core/SideToolbar.vue';
 import {
   DEFAULT_ANNOTATION_COLOR,
-  DEFAULT_CURVATURE,
-  DEFAULT_TEXT_FONT_SIZE,
-  type AnchorSide,
   type AnnotationItem,
   type AnnotationPatch,
   type AnnotationTool,
   type ConnectorShape,
-  type ConnectorStyle,
 } from './Core/annotationModel.ts';
 
-type SelectedPatch = AnnotationPatch;
-
-defineProps<{
+const props = defineProps<{
   visible: boolean;
   tool: AnnotationTool;
   count: number;
   color: string;
   selected: AnnotationItem | null;
+  strokeWidth: number;
+  speedEnabled: boolean;
 }>();
 
 const emit = defineEmits<{
   'set-tool': [tool: AnnotationTool];
   'set-color': [color: string];
-  'update-selected': [patch: SelectedPatch];
+  'set-stroke-width': [width: number];
+  'set-speed-enabled': [enabled: boolean];
+  'update-selected': [patch: AnnotationPatch];
   'clear-selection': [];
   clear: [];
   exit: [];
 }>();
+
+const { xs: isCompact } = useDisplay();
+
+const variantOf = (value: AnnotationTool): 'flat' | 'text' =>
+  props.tool === value ? 'flat' : 'text';
+
+const colorOf = (value: AnnotationTool): 'primary' | undefined =>
+  props.tool === value ? 'primary' : undefined;
+
+const canShowPanel = computed(() => props.selected !== null || props.tool === 'pen');
+const compactPanelOpen = ref(false);
+
+watch([isCompact, canShowPanel], () => {
+  if (!isCompact.value || !canShowPanel.value) compactPanelOpen.value = false;
+});
 
 const ANNOTATION_COLORS = [
   DEFAULT_ANNOTATION_COLOR,
@@ -297,38 +203,11 @@ const ANNOTATION_COLORS = [
   '#6b7280',
 ];
 
-const MIN_CURVATURE = 0.1;
-const FONT_SIZE_OPTIONS = [12, 16, 20, 24, 32];
-
 const CONNECTOR_TOOLS: { value: ConnectorShape; title: string; icon: string }[] = [
-  { value: 'line', title: '直线连接块', icon: mdiVectorLine },
-  { value: 'arrow', title: '箭头连接块', icon: mdiArrowTopRight },
-  { value: 'curve', title: '曲线连接块', icon: mdiVectorCurve },
+  { value: 'line', title: '直线连接', icon: mdiVectorLine },
+  { value: 'arrow', title: '箭头连接', icon: mdiArrowTopRight },
+  { value: 'curve', title: '曲线连接', icon: mdiVectorCurve },
 ];
-
-const connectorOptionOf = (tool: AnnotationTool) =>
-  CONNECTOR_TOOLS.find((option) => option.value === tool) ?? null;
-
-const ANCHOR_OPTIONS: { value: AnchorSide; title: string; icon: string }[] = [
-  { value: 'auto', title: '自动', icon: mdiAutoFix },
-  { value: 'top', title: '上边', icon: mdiArrowUpBold },
-  { value: 'right', title: '右边', icon: mdiArrowRightBold },
-  { value: 'bottom', title: '下边', icon: mdiArrowDownBold },
-  { value: 'left', title: '左边', icon: mdiArrowLeftBold },
-];
-
-const BEND_OPTIONS: { value: NonNullable<ConnectorStyle['bend']>; title: string; icon: string }[] =
-  [
-    { value: 'auto', title: '自动弯曲', icon: mdiAutoFix },
-    { value: 'horizontal', title: '水平出弯', icon: mdiArrowLeftRight },
-    { value: 'vertical', title: '垂直出弯', icon: mdiArrowUpDown },
-  ];
-
-const onCurvatureInput = (value: number) => emit('update-selected', { curvature: value });
-
-const onTextContentInput = (event: Event) => {
-  emit('update-selected', { text: (event.target as HTMLTextAreaElement).value });
-};
 </script>
 
 <style scoped>
@@ -373,46 +252,14 @@ const onTextContentInput = (event: Event) => {
   padding: 6px;
 }
 
-.annotation-settings {
-  width: 240px;
-}
-
-.annotation-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  margin: 2px 0 4px;
-  padding: 4px 6px;
-  border: 1px solid rgb(var(--v-theme-on-surface) / 0.3);
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  resize: vertical;
-}
-
-.annotation-panel__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.72rem;
-  opacity: 0.8;
-  white-space: nowrap;
-}
-
-.annotation-panel__row {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-}
-
-.annotation-panel__label {
-  font-size: 0.7rem;
-  opacity: 0.7;
-  width: 28px;
-}
-
-.annotation-panel__slider {
-  width: 148px;
-  padding: 0 6px;
+/* 面板挂在 SideToolbar 左侧外，绝对定位避免把 28px 的图标列撑宽 */
+.annotation-side-panel {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  width: 248px;
+  max-height: 80vh;
+  overflow-y: auto;
+  transform: translateY(-50%);
 }
 </style>

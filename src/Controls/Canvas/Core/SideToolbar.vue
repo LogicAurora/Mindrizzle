@@ -37,6 +37,13 @@ defineProps<{ visible: boolean }>();
   pointer-events: auto;
 }
 
+/* v-divider 默认 flex:1 且宽度 auto，在 align-items:center 的列里会塌成 0 宽，必须显式给宽度 */
+.side-toolbar :deep(.v-divider) {
+  width: 100%;
+  flex: none;
+  opacity: 0.3;
+}
+
 @media (max-width: 599px) {
   .side-toolbar {
     top: auto;
@@ -45,6 +52,13 @@ defineProps<{ visible: boolean }>();
     bottom: 60px;
     flex-direction: row;
     transform: translateX(50%);
+  }
+
+  .side-toolbar :deep(.v-divider) {
+    width: 0;
+    height: 20px;
+    max-height: 20px;
+    border-width: 0 0 0 thin;
   }
 }
 </style>

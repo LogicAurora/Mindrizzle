@@ -53,6 +53,7 @@
           class="floating-handle drag-handle"
           :class="{ 'handle-bottom': placement === 'bottom' }"
           :data-uuid="uuid"
+          data-cursor="drag"
           :style="handleStyle"
           @pointerdown="onHandleDown"
           @mousedown.prevent

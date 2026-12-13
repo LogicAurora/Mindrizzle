@@ -3,6 +3,7 @@
     class="canvas-container"
     color="surface"
     :ref="setCanvasContainerRef"
+    :data-cursor="isPanning ? 'drag' : undefined"
     :style="containerStyle"
     @click="handleCanvasClick"
     @mousedown="onCanvasMouseDown"
@@ -54,6 +55,8 @@
         :zoom="zoom"
         :color="annotationColor"
         :selected-id="selectedAnnotationId"
+        :stroke-width="annotationStrokeWidth"
+        :speed-enabled="annotationSpeedEnabled"
         :to-content="annotationPointOf"
         :to-viewport="annotationViewportPointOf"
         @create="addAnnotation"
@@ -186,8 +189,12 @@
       :count="annotations.length"
       :color="annotationColor"
       :selected="selectedAnnotation"
+      :stroke-width="annotationStrokeWidth"
+      :speed-enabled="annotationSpeedEnabled"
       @set-tool="setAnnotationTool"
       @set-color="setAnnotationColor"
+      @set-stroke-width="setAnnotationStrokeWidth"
+      @set-speed-enabled="setAnnotationSpeedEnabled"
       @update-selected="patchSelectedAnnotation"
       @clear-selection="clearAnnotationSelection"
       @clear="clearAnnotations"
@@ -371,6 +378,8 @@ const annotations = ref<AnnotationItem[]>([]);
 const isAnnotationMode = ref(false);
 const annotationTool = ref<AnnotationTool>('pen');
 const annotationColor = ref(DEFAULT_ANNOTATION_COLOR);
+const annotationStrokeWidth = ref(2);
+const annotationSpeedEnabled = ref(true);
 const selectedAnnotationId = ref<string | null>(null);
 
 const selectedAnnotation = computed<AnnotationItem | null>(() => {
@@ -436,14 +445,31 @@ const setAnnotationColor = (color: string) => {
   if (selectedAnnotationId.value) patchSelectedAnnotation({ color });
 };
 
+const setAnnotationStrokeWidth = (width: number) => {
+  annotationStrokeWidth.value = width;
+  if (selectedAnnotationId.value) patchSelectedAnnotation({ width });
+};
+
+const setAnnotationSpeedEnabled = (enabled: boolean) => {
+  annotationSpeedEnabled.value = enabled;
+};
+
 // 连接线/文本字段不通用，按类型只合并各自的字段，避免把锚点写进文本框
 const mergeAnnotationPatch = (item: AnnotationItem, patch: AnnotationPatch): AnnotationItem => {
-  if (item.kind === 'stroke') return patch.color ? { ...item, color: patch.color } : item;
+  if (item.kind === 'stroke') {
+    const next: AnnotationItem = { ...item };
+    if (patch.color !== undefined) next.color = patch.color;
+    if (patch.width !== undefined) next.width = patch.width;
+    if (patch.opacity !== undefined) next.opacity = patch.opacity;
+    return next;
+  }
   if (item.kind === 'text') {
     const next: AnnotationText = { ...item };
     if (patch.color !== undefined) next.color = patch.color;
     if (patch.text !== undefined) next.text = patch.text;
     if (patch.fontSize !== undefined) next.fontSize = patch.fontSize;
+    if (patch.width !== undefined) next.width = patch.width;
+    if (patch.rotation !== undefined) next.rotation = patch.rotation;
     return next;
   }
   return { ...item, ...patch };

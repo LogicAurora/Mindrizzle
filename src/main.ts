@@ -9,6 +9,7 @@ import { loadEditorComponent } from './utils/editorRoute';
 import { isDeveloperMode, loadDeveloperMode } from './utils/developerMode';
 import { restoreAppearance } from './utils/restoreAppearance';
 import 'unfonts.css';
+import './styles/overrides.css';
 
 const routes = [
   { path: '/', component: Home, meta: { level: 1, title: '首页' } },
