@@ -1,11 +1,12 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type { Editor } from '@prosekit/core';
 import {
+  clipRectToViewport,
   getBlockEl,
-  getBlockRect,
   getCanvasViewportGeometry,
   getCanvasZoom,
   getScrollEl,
+  getVisibleBlockRect,
   getVisibleBlockRectInViewport,
   findPositionerEl,
   getPopupHeight,
@@ -201,8 +202,11 @@ export function useHoverState(
 
   const onCanvasTransform = () => {
     syncCanvasZoom();
-    // 平移中 popup 已隐藏，落定时才需要按新位置重算 placement
-    if (document.body.classList.contains('canvas-panning')) return;
+    if (
+      document.body.classList.contains('canvas-panning') ||
+      document.body.classList.contains('block-handle-dragging')
+    )
+      return;
     refreshPlacement();
   };
 
@@ -276,20 +280,26 @@ export function useHoverState(
   type PopupPlacement = 'left' | 'right' | 'top' | 'bottom';
   type PlacementSpaces = Record<PopupPlacement, number>;
 
-  const horizontalPlacementOf = (view: any, fallback: 'left' | 'right'): 'left' | 'right' => {
+  const horizontalPlacementOf = (
+    view: any,
+    fallback: 'left' | 'right',
+    viewport: DOMRect,
+  ): 'left' | 'right' => {
     const editorDom = view?.dom as HTMLElement | null;
     const widget = editorDom?.closest('.drag-wrapper') as HTMLElement | null;
-    const container = editorDom?.closest('.canvas-container') as HTMLElement | null;
-    if (!widget || !container) return fallback;
+    if (!widget) return fallback;
     const widgetRect = widget.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
     const left = layoutToViewportX(view, widgetRect.left);
     const right = layoutToViewportX(view, widgetRect.right);
-    return (left + right) / 2 < (containerRect.left + containerRect.right) / 2 ? 'right' : 'left';
+    return (left + right) / 2 < (viewport.left + viewport.right) / 2 ? 'right' : 'left';
   };
 
-  const placementOrderOf = (view: any, fallback: 'left' | 'right'): PopupPlacement[] => {
-    const preferred = horizontalPlacementOf(view, fallback);
+  const placementOrderOf = (
+    view: any,
+    fallback: 'left' | 'right',
+    viewport: DOMRect,
+  ): PopupPlacement[] => {
+    const preferred = horizontalPlacementOf(view, fallback, viewport);
     const opposite = preferred === 'left' ? 'right' : 'left';
     return [preferred, opposite, 'top', 'bottom'];
   };
@@ -320,9 +330,7 @@ export function useHoverState(
     );
   };
 
-  const fullBlockRectInViewport = (view: any, pos: number): DOMRect | null => {
-    const rect = getBlockRect(view, pos);
-    if (!rect) return null;
+  const fullBlockRectInViewport = (view: any, rect: DOMRect): DOMRect => {
     const left = layoutToViewportX(view, rect.left);
     const top = layoutToViewportY(view, rect.top);
     return new DOMRect(
@@ -344,8 +352,11 @@ export function useHoverState(
     const element = getBlockEl(view, pos);
     if (!element) return fallback;
     const geometry = getCanvasViewportGeometry(view);
-    const row = getVisibleBlockRectInViewport(view, element, geometry.clip);
+    const blockRect = getVisibleBlockRect(element);
+    if (!blockRect) return fallback;
+    const row = clipRectToViewport(view, blockRect, geometry.clip);
     if (!row) return fallback;
+    const full = fullBlockRectInViewport(view, blockRect);
     const { clip, viewport: popupBounds } = geometry;
     const needX = layoutToViewportSize(view, getPopupWidth(view)) + POPUP_GAP;
     const needY = layoutToViewportSize(view, getPopupHeight(view)) + POPUP_GAP;
@@ -364,11 +375,7 @@ export function useHoverState(
     return choosePlacement(
       spaces,
       needs,
-      prioritizeVisibleEdges(
-        fullBlockRectInViewport(view, pos),
-        clip,
-        placementOrderOf(view, fallback),
-      ),
+      prioritizeVisibleEdges(full, clip, placementOrderOf(view, fallback, popupBounds)),
     );
   });
 

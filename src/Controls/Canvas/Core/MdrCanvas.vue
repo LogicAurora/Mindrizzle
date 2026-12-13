@@ -169,16 +169,10 @@
       </template>
 
       <div
-        v-if="
-          hasHoverPointer &&
-          addPreviewPos &&
-          addPreviewKey &&
-          previewVisible &&
-          !isAnnotationMode &&
-          !isPanning
-        "
+        v-if="hasHoverPointer && addPreviewKey && !isAnnotationMode && !isPanning"
+        ref="addPreviewElement"
         class="add-preview"
-        :style="addPreviewStyle"
+        :style="addPreviewStaticStyle"
       >
         <span class="add-preview-label">{{ componentLabelOf(addPreviewKey) }}</span>
       </div>
@@ -201,16 +195,10 @@
     />
     <!-- 箭头用屏幕坐标、不随画布变换，所以定位在容器层 -->
     <div
-      v-if="
-        !isMobileDevice() &&
-        !isAnnotationMode &&
-        addPreviewPos &&
-        addPreviewKey &&
-        !previewVisible &&
-        !isPanning
-      "
+      v-if="!isMobileDevice() && !isAnnotationMode && addPreviewKey && !isPanning"
+      ref="addPreviewArrowElement"
       class="add-preview-arrow"
-      :style="previewArrowStyle"
+      aria-hidden="true"
     >
       <v-icon :icon="mdiArrowUp" size="16" />
     </div>
@@ -656,12 +644,13 @@ watch(
     document.body.classList.toggle('canvas-panning', active);
     if (active) {
       cancelPreviewFrame();
-      addPreviewPos.value = null;
+      hideAddPreview();
       return;
     }
     window.dispatchEvent(
       new CustomEvent('Mindrizzle:canvas-transform', { detail: { zoom: zoom.value } }),
     );
+    scheduleAddPreviewFrame();
   },
   { flush: 'sync' },
 );
@@ -694,8 +683,9 @@ watch(
       edgeMarkerAnchor.y = pan.y;
       edgeFrameTick.value++;
     }
-    // 可见集随平移/缩放变化：分批挂载/卸载，平移中只挂载不卸载
-    scheduleVirtualReconcile();
+    if (!isPanning.value && panRafId === 0) scheduleVirtualReconcile();
+    if (!isPanning.value && panRafId === 0 && !customDrag.active && !selectionState.active)
+      scheduleAddPreviewFrame();
   },
   { flush: 'post' },
 );
@@ -740,8 +730,6 @@ const containerStyle = computed<CSSProperties>(() => ({
 // #region 自动平移
 const autoPan = reactive({ active: false });
 const lastMouse = { x: 0, y: 0 };
-// 箭头需按方向角定位，所以用响应式鼠标屏幕坐标（lastMouse 仅供 autoPan）
-const mouseScreen = ref({ x: -9999, y: -9999 });
 
 const updateMousePos = (e: MouseEvent | PointerEvent) => {
   // hover 转发与 hideAllBlockHandles 的伪 pointermove 分别带布局坐标与 -9999，混进 lastMouse 会让贴边判定反向且速度拉满
@@ -753,7 +741,6 @@ const updateMousePos = (e: MouseEvent | PointerEvent) => {
   if (!isCanvasTarget && !hasActivePointerSession) return;
   lastMouse.x = e.clientX;
   lastMouse.y = e.clientY;
-  mouseScreen.value = { x: e.clientX, y: e.clientY };
   // 交互中指针不会落在块间连接点，所以清空曲别针避免干扰拖拽
   if (hasActivePointerSession) {
     if (nearClipKey.value) nearClipKey.value = null;
@@ -1014,6 +1001,7 @@ const stopPan = () => {
   panSession.active = false;
   isPanning.value = false;
   maybeRebaseOrigin();
+  scheduleVirtualReconcile();
 };
 
 const onRightClickTextSelectionMouseUp = (event: MouseEvent) => {
@@ -3369,12 +3357,28 @@ const syncHoverPointer = (event: MediaQueryListEvent) => {
 };
 hoverPointerQuery.addEventListener('change', syncHoverPointer);
 
-// 预览跟随鼠标：落位解析每帧 O(N)，所以节流到 ~30fps；拖拽/框选会话激活时清空
+// 预览坐标直接写入浮层，避免每帧响应式更新导致整张画布重新渲染
 const addPreviewKey = ref<CanvasItem['component'] | null>(null);
-const addPreviewPos = ref<{ x: number; y: number } | null>(null);
+const addPreviewElement = ref<HTMLElement | null>(null);
+const addPreviewArrowElement = ref<HTMLElement | null>(null);
 let previewRafId = 0;
 let previewClientX = 0;
 let previewClientY = 0;
+let previewLastFrame = 0;
+const PREVIEW_FRAME_INTERVAL = 1000 / 30;
+const PREVIEW_ARROW_RADIUS = 22;
+
+type PreviewStyleName = 'left' | 'top' | 'visibility' | 'transform';
+
+const setPreviewStyle = (element: HTMLElement, name: PreviewStyleName, value: string) => {
+  if (element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
+};
+
+const hideAddPreview = () => {
+  if (addPreviewElement.value) setPreviewStyle(addPreviewElement.value, 'visibility', 'hidden');
+  if (addPreviewArrowElement.value)
+    setPreviewStyle(addPreviewArrowElement.value, 'visibility', 'hidden');
+};
 
 const cancelPreviewFrame = () => {
   if (!previewRafId) return;
@@ -3382,42 +3386,92 @@ const cancelPreviewFrame = () => {
   previewRafId = 0;
 };
 
-const applyAddPreview = () => {
+const previewAllowed = (): boolean =>
+  isEditMode.value &&
+  hasHoverPointer.value &&
+  state.selectedIds.size === 0 &&
+  !!addPreviewKey.value &&
+  !isPanning.value &&
+  !selectionState.active &&
+  !customDrag.active;
+
+const addPreviewStaticStyle = computed<CSSProperties>(() => {
+  const key = addPreviewKey.value;
+  const meta = key ? componentMetaOf(key) : null;
+  if (!meta) return {};
+  return {
+    width: `${roundToPx(meta.defaultSize.w)}px`,
+    height: `${roundToPx(meta.defaultSize.h)}px`,
+    zIndex: Z_LAYER.outline,
+  };
+});
+
+const updatePreviewElements = (
+  key: CanvasItem['component'],
+  spot: Point,
+  viewport: NonNullable<typeof viewRect.value>,
+) => {
+  const meta = componentMetaOf(key);
+  if (!meta) return hideAddPreview();
+  const screen = contentToScreen(canvasTransform(), viewport, spot.x, spot.y);
+  const width = meta.defaultSize.w;
+  const height = meta.defaultSize.h;
+  const zoomScale = zoom.value;
+  const isVisible =
+    screen.x < viewport.right &&
+    screen.x + width * zoomScale > viewport.left &&
+    screen.y < viewport.bottom &&
+    screen.y + height * zoomScale > viewport.top;
+  const preview = addPreviewElement.value;
+  if (preview) {
+    setPreviewStyle(preview, 'left', `${roundToPx(spot.x)}px`);
+    setPreviewStyle(preview, 'top', `${roundToPx(spot.y)}px`);
+    setPreviewStyle(preview, 'visibility', isVisible ? 'visible' : 'hidden');
+  }
+  const arrow = addPreviewArrowElement.value;
+  if (!arrow) return;
+  setPreviewStyle(arrow, 'visibility', isVisible ? 'hidden' : 'visible');
+  if (isVisible) return;
+  const centerX = screen.x + (width * zoomScale) / 2;
+  const centerY = screen.y + (height * zoomScale) / 2;
+  const angle = Math.atan2(centerY - previewClientY, centerX - previewClientX);
+  const left = previewClientX - viewport.left + Math.cos(angle) * PREVIEW_ARROW_RADIUS;
+  const top = previewClientY - viewport.top + Math.sin(angle) * PREVIEW_ARROW_RADIUS;
+  setPreviewStyle(arrow, 'left', `${left}px`);
+  setPreviewStyle(arrow, 'top', `${top}px`);
+  setPreviewStyle(arrow, 'transform', `translate(-50%, -50%) rotate(${angle + Math.PI / 2}rad)`);
+};
+
+const applyAddPreview = (timestamp: number) => {
   previewRafId = 0;
-  if (
-    !isEditMode.value ||
-    !hasHoverPointer.value ||
-    state.selectedIds.size > 0 ||
-    !addPreviewKey.value ||
-    isPanning.value ||
-    selectionState.active ||
-    customDrag.active
-  ) {
-    addPreviewPos.value = null;
+  if (!previewAllowed()) {
+    hideAddPreview();
     return;
   }
-  // `.canvas` 的 BCR 在 Chromium 下是"视觉 ÷ zoom"，WebKit 下才是视觉值，两种语义都对不上 clientX，所以只按坐标模型反解
-  const rect = canvasContainerRef.value?.getBoundingClientRect();
-  if (rect)
-    addPreviewPos.value = screenToContent(canvasTransform(), rect, previewClientX, previewClientY);
+  if (previewLastFrame && timestamp - previewLastFrame < PREVIEW_FRAME_INTERVAL) {
+    scheduleAddPreviewFrame();
+    return;
+  }
+  previewLastFrame = timestamp;
+  const viewport = viewRect.value;
+  const key = addPreviewKey.value;
+  if (!viewport || !key) return hideAddPreview();
+  const point = screenToContent(canvasTransform(), viewport, previewClientX, previewClientY);
+  updatePreviewElements(key, resolveAddSpot(key, point).spot, viewport);
 };
 
 const updateAddPreview = (e: MouseEvent) => {
-  if (
-    !isEditMode.value ||
-    !hasHoverPointer.value ||
-    state.selectedIds.size > 0 ||
-    !addPreviewKey.value ||
-    isPanning.value ||
-    selectionState.active ||
-    customDrag.active
-  ) {
+  if (!previewAllowed()) {
     cancelPreviewFrame();
-    if (addPreviewPos.value) addPreviewPos.value = null;
+    hideAddPreview();
     return;
   }
   previewClientX = e.clientX;
   previewClientY = e.clientY;
+  scheduleAddPreviewFrame();
+};
+
+const scheduleAddPreviewFrame = () => {
   if (!previewRafId) previewRafId = requestAnimationFrame(applyAddPreview);
 };
 
@@ -3425,76 +3479,8 @@ const updateAddPreview = (e: MouseEvent) => {
 const setAddPreview = (key: CanvasItem['component'] | null) => {
   cancelPreviewFrame();
   addPreviewKey.value = key;
-  if (!key) addPreviewPos.value = null;
+  if (!key) hideAddPreview();
 };
-
-// 与真正添加共用 resolveAddSpot，保证预览与落位一致
-const addPreviewSpot = computed(() => {
-  const key = addPreviewKey.value;
-  const pos = addPreviewPos.value;
-  if (!key || !pos) return null;
-  return resolveAddSpot(key, pos).spot;
-});
-
-const previewWidthOf = (key: CanvasItem['component']): number => {
-  const meta = componentMetaOf(key);
-  return meta?.defaultSize.w ?? 0;
-};
-
-// 预览几何：content 坐标换算成视口像素
-const previewGeometry = computed(() => {
-  const key = addPreviewKey.value;
-  const spot = addPreviewSpot.value;
-  if (!key || !spot) return null;
-  const cr = viewRect.value;
-  if (!cr) return null;
-  const z = zoom.value;
-  const w = previewWidthOf(key);
-  const h = componentMetaOf(key)?.defaultSize.h ?? 0;
-  const sc = contentToScreen(canvasTransform(), cr, spot.x, spot.y);
-  return {
-    left: sc.x,
-    top: sc.y,
-    right: sc.x + w * z,
-    bottom: sc.y + h * z,
-    centerX: sc.x + (w * z) / 2,
-    centerY: sc.y + (h * z) / 2,
-  };
-});
-const previewVisible = computed(() => {
-  const g = previewGeometry.value;
-  const cr = viewRect.value;
-  if (!g || !cr) return false;
-  return g.left < cr.right && g.right > cr.left && g.top < cr.bottom && g.bottom > cr.top;
-});
-// 预览框在视口外时需指示方向，所以按预览中心相对鼠标的方向角定位箭头
-const previewArrowStyle = computed<CSSProperties>(() => {
-  const g = previewGeometry.value;
-  const cr = viewRect.value;
-  if (!g || !cr) return {};
-  const vx = mouseScreen.value.x;
-  const vy = mouseScreen.value.y;
-  const ang = Math.atan2(g.centerY - vy, g.centerX - vx);
-  const radius = 22;
-  return {
-    left: `${vx - cr.left + Math.cos(ang) * radius}px`,
-    top: `${vy - cr.top + Math.sin(ang) * radius}px`,
-    transform: `translate(-50%, -50%) rotate(${ang + Math.PI / 2}rad)`,
-  };
-});
-// 仅在无选中块时显示，所以 z 复用 Z_LAYER.outline
-const addPreviewStyle = computed<CSSProperties>(() => {
-  const key = addPreviewKey.value;
-  const spot = addPreviewSpot.value;
-  if (!key || !spot) return {};
-  return {
-    left: `${roundToPx(spot.x)}px`,
-    top: `${roundToPx(spot.y)}px`,
-    width: `${roundToPx(previewWidthOf(key))}px`,
-    height: `${roundToPx(componentMetaOf(key)?.defaultSize.h ?? 0)}px`,
-    zIndex: Z_LAYER.outline,
-  };
-});
 
 // scrollIntoView 会滚出容器偏移导致画面位移，所以归零容器滚动，由 pan 独占控制
 const resetCanvasScroll = () => {
@@ -4020,8 +4006,12 @@ const autoArrange = () => {
   markLayoutDirty();
 };
 
+let freeSpotCache: { key: string; spot: Point } | null = null;
+
 // 取各已放块底部作候选顶边、视口内从左到右找空位
 const freeSpotFor = (w: number, h: number): { x: number; y: number } => {
+  const cacheKey = `${w}:${h}:${state.items.length}:${layoutVersion.value}:${canvasWidth.value}:${zoom.value}:${pan.x}:${pan.y}:${origin.x}:${origin.y}`;
+  if (freeSpotCache?.key === cacheKey) return freeSpotCache.spot;
   const placed = state.items.map((it) => layoutOf(it));
   // canvasWidth 是像素，所以换算 content 宽度需除 zoom（否则换行边界错位）
   const vx = Math.round(-(origin.x + pan.x) / zoom.value);
@@ -4039,12 +4029,18 @@ const freeSpotFor = (w: number, h: number): { x: number; y: number } => {
       const overlap = placed.some(
         (p) => cursorX < p.x + p.w && cursorX + w > p.x && cy < p.y + p.h && cy + h > p.y,
       );
-      if (!overlap) return { x: Math.round(cursorX), y: Math.round(cy) };
+      if (!overlap) {
+        const spot = { x: Math.round(cursorX), y: Math.round(cy) };
+        freeSpotCache = { key: cacheKey, spot };
+        return spot;
+      }
       cursorX += w + ARRANGE_GAP;
     }
   }
   const maxBottom = state.items.reduce((m, it) => Math.max(m, layoutOf(it).y + layoutOf(it).h), vy);
-  return { x: leftBase, y: Math.round(maxBottom + ARRANGE_GAP) };
+  const spot = { x: leftBase, y: Math.round(maxBottom + ARRANGE_GAP) };
+  freeSpotCache = { key: cacheKey, spot };
+  return spot;
 };
 
 // 让块中心落在视口中心：按 屏幕 = 坐标*zoom + origin + pan 反解 pan
@@ -4189,9 +4185,7 @@ const onExtractComponent = (event: Event) => {
 
 // #region 编辑器虚拟化
 // ProseMirror 实例带着插件 state、ResizeObserver 与逐块 window 捕获监听，所以视口外的块销毁实例、只留静态快照
-const VIRTUAL_MARGIN = 400;
-// 已挂载的块要退得更远才销毁，否则平移在边界抖动时会反复重建 ProseMirror 实例
-const VIRTUAL_RELEASE_MARGIN = 900;
+const VIRTUAL_SAFETY_MARGIN = 200;
 const VIRTUAL_IDLE_TIMEOUT_MS = 80;
 const VIRTUAL_SCAN_LIMIT = 48;
 const VIRTUAL_MIN_IDLE_MS = 1;
@@ -4209,6 +4203,16 @@ interface ScrollRecord {
 // 块内滚动量随实例一起销毁，所以画布侧留一份：快照克隆与重建后的实例都要还原
 const virtualScrolls = new Map<string, ScrollRecord[]>();
 
+const virtualMarginOf = (viewport: NonNullable<typeof viewRect.value>, isMounted: boolean) => {
+  const width = viewport.right - viewport.left;
+  const height = viewport.bottom - viewport.top;
+  const margin = VIRTUAL_SAFETY_MARGIN * (isMounted ? 2 : 1);
+  return {
+    x: width + margin,
+    y: height + margin,
+  };
+};
+
 // 判定纯走换算公式（不读 DOM 矩形），否则每帧要为 N 个块触发强制布局
 const isBlockNearViewport = (item: CanvasItem, isMounted: boolean): boolean => {
   const viewport = viewRect.value;
@@ -4221,12 +4225,12 @@ const isBlockNearViewport = (item: CanvasItem, isMounted: boolean): boolean => {
     layout.x + layout.w,
     layout.y + layout.h,
   );
-  const margin = isMounted ? VIRTUAL_RELEASE_MARGIN : VIRTUAL_MARGIN;
+  const margin = virtualMarginOf(viewport, isMounted);
   return (
-    topLeft.x < viewport.right + margin &&
-    bottomRight.x > viewport.left - margin &&
-    topLeft.y < viewport.bottom + margin &&
-    bottomRight.y > viewport.top - margin
+    topLeft.x < viewport.right + margin.x &&
+    bottomRight.x > viewport.left - margin.x &&
+    topLeft.y < viewport.bottom + margin.y &&
+    bottomRight.y > viewport.top - margin.y
   );
 };
 
@@ -4329,24 +4333,16 @@ interface VirtualTask {
   action: VirtualAction;
 }
 
-const virtualTaskOf = (
-  item: CanvasItem,
-  focusedId: string | null,
-  isPanMoving: boolean,
-): VirtualTask | null => {
+const virtualTaskOf = (item: CanvasItem, focusedId: string | null): VirtualTask | null => {
   const isMounted = !isVirtualized(item.uuid);
   const isRequired =
     focusedId === item.uuid || isBlockPinned(item) || isBlockNearViewport(item, isMounted);
   if (isRequired) return isMounted ? null : { id: item.uuid, item, action: 'mount' };
-  if (isMounted && !isPanMoving) return { id: item.uuid, item, action: 'release' };
+  if (isMounted) return { id: item.uuid, item, action: 'release' };
   return null;
 };
 
-const applyVirtualTask = (
-  task: VirtualTask,
-  focusedId: string | null,
-  isPanMoving: boolean,
-): boolean => {
+const applyVirtualTask = (task: VirtualTask, focusedId: string | null): boolean => {
   const isMounted = !isVirtualized(task.id);
   if (task.action === 'mount') {
     if (
@@ -4358,7 +4354,6 @@ const applyVirtualTask = (
   } else {
     if (
       !isMounted ||
-      isPanMoving ||
       focusedId === task.id ||
       isBlockPinned(task.item) ||
       isBlockNearViewport(task.item, true)
@@ -4377,6 +4372,7 @@ const applyVirtualTask = (
 };
 
 const seedVirtualPlaceholders = (items: CanvasItem[], includeMounted: boolean) => {
+  if (isPanning.value || panRafId !== 0) return;
   let changed = false;
   for (const item of items) {
     if (
@@ -4431,7 +4427,9 @@ const startVirtualPass = () => {
 const finishVirtualPass = () => {
   virtualPassActive = false;
   virtualItems = [];
-  if (virtualPassPending) startVirtualPass();
+  if (virtualPassPending) {
+    startVirtualPass();
+  }
 };
 
 function runVirtualReconcileSlice(deadline: VirtualIdleDeadline) {
@@ -4442,6 +4440,12 @@ function runVirtualReconcileSlice(deadline: VirtualIdleDeadline) {
     return;
   }
   const isPanMoving = isPanning.value || panRafId !== 0;
+  if (isPanMoving) {
+    virtualPassActive = false;
+    virtualItems = [];
+    virtualPassPending = false;
+    return;
+  }
   const focusedId = focusedUuid();
   let scanned = 0;
   while (
@@ -4451,8 +4455,8 @@ function runVirtualReconcileSlice(deadline: VirtualIdleDeadline) {
   ) {
     const item = virtualItems[virtualCursor++];
     scanned += 1;
-    const task = virtualTaskOf(item, focusedId, isPanMoving);
-    if (!task || !applyVirtualTask(task, focusedId, isPanMoving)) continue;
+    const task = virtualTaskOf(item, focusedId);
+    if (!task || !applyVirtualTask(task, focusedId)) continue;
     scheduleVirtualSlice();
     return;
   }
@@ -5172,9 +5176,10 @@ defineExpose({
   z-index: 1000;
 }
 
-/* 预览框 z 由 addPreviewStyle 提供 */
+/* 预览框尺寸与 z 由 addPreviewStaticStyle 提供 */
 .add-preview {
   position: absolute;
+  visibility: hidden;
   border: 2px dashed rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.08);
   pointer-events: none;
@@ -5201,6 +5206,7 @@ defineExpose({
 /* 箭头用屏幕坐标，所以定位在容器层 */
 .add-preview-arrow {
   position: absolute;
+  visibility: hidden;
   width: 22px;
   height: 22px;
   display: flex;

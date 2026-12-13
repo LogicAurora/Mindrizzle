@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-06 -->
+<!-- 最后验证: 2026-12-13 -->
 
 # 09 性能：节流与缓存
 
@@ -12,7 +12,7 @@ flowchart TB
     C["geometryRafId<br/>scheduleGeometryRefresh → recomputeMasks"]
     D["virtualRafId<br/>scheduleVirtualReconcile → runVirtualReconcileFrame<br/>每帧按批挂载/销毁块"]
     E["metricsFrame<br/>scheduleScrollMetrics"]
-    F["previewRafId<br/>updateAddPreview → applyAddPreview<br/>画布平移时清除预览"]
+    F["previewRafId<br/>updateAddPreview → applyAddPreview<br/>最高 30fps，直接写预览 DOM；平移时隐藏"]
     G["contentResizeFrame<br/>onContentResize → syncAutoHeight"]
     H["tmSyncRaf / bridgeRaf<br/>可见 popup 才测量，rAF 与延迟兜底互斥"]
     I["rtTargetFrame / rtVisibleFrame<br/>帧内缓存"]
@@ -22,6 +22,7 @@ flowchart TB
     M["Vue node 宽度约束<br/>queueMicrotask 避免渲染期同步 dispatch"]
     N["选区工具栏 pointermove<br/>浮层命中时跳过选区与布局测量"]
     O["hover placement<br/>复用 viewport / clip 几何"]
+    P["hover placement<br/>块矩形单次测量；画布拖拽时跳过"]
   end
 ```
 
@@ -59,6 +60,7 @@ flowchart TB
     I["dragDom / dragHandleEl / dragSettingsEl<br/>会话开始时缓存"]
     J["cachedScrollRect<br/>触摸选文手势内缓存 editor-scroll 矩形"]
     K["snapTargets / richTextDropTargets<br/>拖拽会话开始时快照"]
+    L["freeSpotCache<br/>按尺寸、块数、layoutVersion、pan/zoom、视口宽度失效"]
   end
 ```
 
@@ -91,6 +93,8 @@ flowchart LR
 
 - 新增逐帧路径 → 检查是否走 rAF + 是否读 DOM
 - 工具栏内部 pointermove 只更新交互态，不重新测量选区与浮层布局
+- Mermaid 源码编辑时不渲染预览；退出编辑后仅在源码改变时重绘
+- 新增块预览最高 30fps，位置直接写入浮层 DOM；自动避让位置缓存到布局或视口变更
 - 曲别针指针命中按 content 坐标查邻近网格；仅在候选重算时重建索引
 - 视口外块提示（ViewportEdgeMarkers）只读 `viewRect` 缓存尺寸与 `layout`，方向段合并后写单条 `path`，不要改成逐块 DOM 节点；path 是 O(N) 字符串重建，所以在 pan 的 `flush: 'post'` watch 里按 `EDGE_MARKER_REFRESH_PX` 位移阈值降频、平移落定（`panRafId === 0`）补齐，不要挪进独立 rAF（会落后画布一帧）
 - 拖拽热路径禁止每帧重扫 `state.items`：吸附候选与落点目标在会话开始时快照，松手即清空（见 `04-drag-resize.md`）

@@ -96,7 +96,10 @@ export function getVisibleBlockRectInViewport(
 ): DOMRect | null {
   const rect = getVisibleBlockRect(el);
   if (!rect) return null;
-  const clip = clipRect ?? getClipRect(view);
+  return clipRectToViewport(view, rect, clipRect ?? getClipRect(view));
+}
+
+export function clipRectToViewport(view: any, rect: DOMRect, clip: DOMRect): DOMRect | null {
   const left = Math.max(layoutToViewportX(view, rect.left), clip.left);
   const top = Math.max(layoutToViewportY(view, rect.top), clip.top);
   const right = Math.min(layoutToViewportX(view, rect.right), clip.right);

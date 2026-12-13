@@ -392,7 +392,6 @@ const initializeEditor = async () => {
     }
     noteLoadController?.setProgress(2);
     await load();
-    await load();
     if (isTauri()) {
       await invokeCommand<void>('report_open_note', {
         location: noteLocation,

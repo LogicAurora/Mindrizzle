@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-11 -->
+<!-- 最后验证: 2026-12-13 -->
 
 # 05 块生命周期
 
@@ -13,8 +13,8 @@
 ```mermaid
 stateDiagram-v2
   [*] --> Active: addComponent / load
-  Active --> Snapshot: 退到视口外 900px<br/>virtualizeBlock()
-  Snapshot --> Active: 进入视口 400px / 被固定<br/>重建实例 + applyBlockScrolls
+  Active --> Snapshot: 退到视口宽高 + 400px 外<br/>virtualizeBlock()
+  Snapshot --> Active: 进入视口宽高 + 200px / 被固定<br/>重建实例 + applyBlockScrolls
   Active --> Removed: deleteSelected
   Snapshot --> Removed: deleteSelected
   Removed --> [*]
@@ -49,20 +49,22 @@ flowchart TD
   B --> C["startVirtualPass<br/>保存 items + cursor"]
   C --> D["requestIdleCallback<br/>超时 80ms；不支持时回退 rAF"]
   D --> E["runVirtualReconcileSlice<br/>空闲预算或最多扫描 48 项"]
-  E --> F{"需要 mount / release？"}
-  F -->|否| G{"扫描完成？"}
-  G -->|否| D
-  G -->|是| H{"期间收到新调度？"}
-  H -->|是| C
-  H -->|否| Z["结束"]
-  F -->|是| I["按当前视口与固定状态复核"]
-  I --> J["每个分片最多执行一个换手"]
-  J --> K["更新 virtualSnapshots"]
-  K --> L["restoreScrollsSoon"]
-  L --> D
+  E --> F{"画布正在平移？"}
+  F -->|是| Z["中止本轮，平移结束后按最新视口重扫"]
+  F -->|否| G{"需要 mount / release？"}
+  G -->|否| H{"扫描完成？"}
+  H -->|否| D
+  H -->|是| I{"期间收到新调度？"}
+  I -->|是| C
+  I -->|否| Z["结束"]
+  G -->|是| J["按当前视口与固定状态复核"]
+  J --> K["每个分片最多执行一个换手"]
+  K --> L["更新 virtualSnapshots"]
+  L --> M["restoreScrollsSoon"]
+  M --> D
 ```
 
-> 新增远端块在首次渲染前只做轻量占位；视口扫描与实例换手分到 idle slice，每片最多处理一个块，避免连续实例化挤占主线程。浏览器不支持 `requestIdleCallback` 时用 rAF 分片；平移中只挂载、不销毁。进入视口 ±400px 即挂载，退到 ±900px 外才销毁。
+> 新增远端块在首次渲染前只做轻量占位；视口宽高分别作为预热距离，另加 200px 安全区，挂载距离随视口尺寸变化；销毁距离再增加 200px 防止边界抖动。实例换手分到 idle slice，每片最多处理一个块；平移期间暂停挂载与销毁，继续平移会中止旧视口扫描，停下后按最新视口重新计算。
 > Vue 组件与 DOM 仍必须在主线程实例化；这里通过主动让出主线程降低单次阻塞，不是 Worker 后台挂载。
 > 插件配置/快照回调失败时记录块 UUID 并保留当前实例，扫描继续处理后续块，避免 idle pass 卡在活动状态。
 

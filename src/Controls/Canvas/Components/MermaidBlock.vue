@@ -109,6 +109,7 @@ const isPanning = ref(false);
 const isRendering = ref(false);
 const isExporting = ref(false);
 let renderRevision = 0;
+let lastRenderedSource: string | null = null;
 let panPointerId: number | null = null;
 let panStart = { x: 0, y: 0 };
 let panOrigin = { x: 0, y: 0 };
@@ -120,6 +121,7 @@ const diagramStyle = computed(() => ({
 
 const renderDiagram = async (source: string) => {
   const revision = ++renderRevision;
+  lastRenderedSource = source;
   isRendering.value = true;
   renderError.value = '';
   try {
@@ -187,7 +189,14 @@ const exportPng = async () => {
   }
 };
 
-watch(code, renderDiagram, { immediate: true });
+watch(
+  [code, isEditing],
+  ([source, editing]) => {
+    if (editing || source === lastRenderedSource) return;
+    void renderDiagram(source);
+  },
+  { immediate: true },
+);
 onBeforeUnmount(() => {
   renderRevision++;
 });
