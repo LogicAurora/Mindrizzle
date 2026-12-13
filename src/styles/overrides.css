@@ -1,3 +1,8 @@
-.v-toolbar {
-  box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.2) !important;
+/* Vuetify 4 组件样式随 chunk 按需注入且处于 @layer 中，覆盖写进它预留的层，优先级才不受加载顺序影响 */
+@layer vuetify-overrides {
+  /* 路由页的窗口/过渡项带 transform 会形成层叠上下文，把工具栏阴影压在下面，所以工具栏要抬一层 */
+  .v-toolbar {
+    z-index: 1;
+    box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.2) !important;
+  }
 }
