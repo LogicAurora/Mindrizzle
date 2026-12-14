@@ -181,7 +181,11 @@
       </div>
     </div>
     <!-- 提示层不随 .canvas 的 zoom/translate 变换，直接贴容器边缘，所以挂在容器层 -->
-    <ViewportEdgeMarkers :path="edgeMarkerPath" :viewport="edgeMarkerViewport" />
+    <ViewportEdgeMarkers
+      ref="edgeMarkersRef"
+      :path="edgeMarkerPath"
+      :viewport="edgeMarkerViewport"
+    />
     <div class="canvas-floating-layer" :style="canvasFloatingLayerStyle" />
     <AnnotationToolbar
       :visible="isAnnotationMode"
@@ -200,15 +204,6 @@
       @clear="clearAnnotations"
       @exit="setAnnotationMode(false)"
     />
-    <!-- 箭头用屏幕坐标、不随画布变换，所以定位在容器层 -->
-    <div
-      v-if="!isMobileDevice() && !isAnnotationMode && addPreviewKey && !isPanning"
-      ref="addPreviewArrowElement"
-      class="add-preview-arrow"
-      aria-hidden="true"
-    >
-      <v-icon :icon="mdiArrowUp" size="16" />
-    </div>
   </v-sheet>
 </template>
 
@@ -242,7 +237,7 @@ import {
 
 import 'excalifont/style.css';
 import '@proj-airi/font-xiaolai/index.css';
-import { mdiPaperclip, mdiArrowUp } from '@mdi/js';
+import { mdiPaperclip } from '@mdi/js';
 import {
   CANVAS_COMPONENTS,
   DEFAULT_COMPONENT_KEY,
@@ -256,7 +251,6 @@ import {
   type Rect,
   type WidgetConfig,
 } from '../Registry/canvasComponents.ts';
-import { isMobileDevice } from '../../../utils/device.ts';
 import { blockDefinitionOf, embeddedBlockOf } from '../Sdk/blockRegistry.ts';
 import type { AnyBlockDefinition, BlockEnv } from '../Sdk/block.types.ts';
 import PluginBlockHost from '../Sdk/PluginBlockHost.vue';
@@ -282,7 +276,11 @@ import { Z_LAYER } from './zIndex.ts';
 import AnnotationLayer from './AnnotationLayer.vue';
 import AnnotationToolbar from '../AnnotationToolbar.vue';
 import ViewportEdgeMarkers from './ViewportEdgeMarkers.vue';
-import { buildEdgeMarkerPath, createEdgeFrame } from './edgeMarkerGeometry.ts';
+import {
+  buildEdgeMarkerPath,
+  buildRectEdgeMarkerPath,
+  createEdgeFrame,
+} from './edgeMarkerGeometry.ts';
 import {
   DEFAULT_ANNOTATION_COLOR,
   normalizeAnnotations,
@@ -3442,13 +3440,12 @@ hoverPointerQuery.addEventListener('change', syncHoverPointer);
 // 预览坐标直接写入浮层，避免每帧响应式更新导致整张画布重新渲染
 const addPreviewKey = ref<CanvasItem['component'] | null>(null);
 const addPreviewElement = ref<HTMLElement | null>(null);
-const addPreviewArrowElement = ref<HTMLElement | null>(null);
+const edgeMarkersRef = ref<{ setPreviewPath: (d: string) => void } | null>(null);
 let previewRafId = 0;
 let previewClientX = 0;
 let previewClientY = 0;
 let previewLastFrame = 0;
 const PREVIEW_FRAME_INTERVAL = 1000 / 30;
-const PREVIEW_ARROW_RADIUS = 22;
 
 type PreviewStyleName = 'left' | 'top' | 'visibility' | 'transform' | 'transition';
 let previewPositionedElement: HTMLElement | null = null;
@@ -3477,8 +3474,7 @@ const positionPreview = (preview: HTMLElement, spot: Point) => {
 
 const hideAddPreview = () => {
   if (addPreviewElement.value) setPreviewStyle(addPreviewElement.value, 'visibility', 'hidden');
-  if (addPreviewArrowElement.value)
-    setPreviewStyle(addPreviewArrowElement.value, 'visibility', 'hidden');
+  edgeMarkersRef.value?.setPreviewPath('');
 };
 
 const cancelPreviewFrame = () => {
@@ -3492,9 +3488,15 @@ const previewAllowed = (): boolean =>
   hasHoverPointer.value &&
   state.selectedIds.size === 0 &&
   !!addPreviewKey.value &&
+  !isAnnotationMode.value &&
   !isPanning.value &&
   !selectionState.active &&
   !customDrag.active;
+
+// 条件失效时不会再有指针事件触发刷新，所以切换瞬间清掉预览框与描边提示
+watch(previewAllowed, (allowed) => {
+  if (!allowed) hideAddPreview();
+});
 
 const addPreviewStaticStyle = computed<CSSProperties>(() => {
   const key = addPreviewKey.value;
@@ -3508,6 +3510,14 @@ const addPreviewStaticStyle = computed<CSSProperties>(() => {
   };
 });
 
+// 预览完全移出视口时框看不见，所以在容器描边上用副色提示它的方向（几何与视口外块提示同源）
+const setAddPreviewMarker = (spot: Point, size: { w: number; h: number }) => {
+  const frame = createEdgeFrame(canvasTransform(), edgeMarkerViewport.value);
+  edgeMarkersRef.value?.setPreviewPath(
+    buildRectEdgeMarkerPath({ x: spot.x, y: spot.y, w: size.w, h: size.h }, frame),
+  );
+};
+
 const updatePreviewElements = (
   key: CanvasItem['component'],
   spot: Point,
@@ -3516,31 +3526,18 @@ const updatePreviewElements = (
   const meta = componentMetaOf(key);
   if (!meta) return hideAddPreview();
   const screen = contentToScreen(canvasTransform(), viewport, spot.x, spot.y);
-  const width = meta.defaultSize.w;
-  const height = meta.defaultSize.h;
   const zoomScale = zoom.value;
   const isVisible =
     screen.x < viewport.right &&
-    screen.x + width * zoomScale > viewport.left &&
+    screen.x + meta.defaultSize.w * zoomScale > viewport.left &&
     screen.y < viewport.bottom &&
-    screen.y + height * zoomScale > viewport.top;
+    screen.y + meta.defaultSize.h * zoomScale > viewport.top;
   const preview = addPreviewElement.value;
   if (preview) {
     positionPreview(preview, spot);
     setPreviewStyle(preview, 'visibility', isVisible ? 'visible' : 'hidden');
   }
-  const arrow = addPreviewArrowElement.value;
-  if (!arrow) return;
-  setPreviewStyle(arrow, 'visibility', isVisible ? 'hidden' : 'visible');
-  if (isVisible) return;
-  const centerX = screen.x + (width * zoomScale) / 2;
-  const centerY = screen.y + (height * zoomScale) / 2;
-  const angle = Math.atan2(centerY - previewClientY, centerX - previewClientX);
-  const left = previewClientX - viewport.left + Math.cos(angle) * PREVIEW_ARROW_RADIUS;
-  const top = previewClientY - viewport.top + Math.sin(angle) * PREVIEW_ARROW_RADIUS;
-  setPreviewStyle(arrow, 'left', `${left}px`);
-  setPreviewStyle(arrow, 'top', `${top}px`);
-  setPreviewStyle(arrow, 'transform', `translate(-50%, -50%) rotate(${angle + Math.PI / 2}rad)`);
+  setAddPreviewMarker(spot, meta.defaultSize);
 };
 
 const applyAddPreview = (timestamp: number) => {
@@ -4069,6 +4066,8 @@ const onResize = () => {
   invalidateCanvasScaleCache();
   recomputeMasks();
   scheduleVirtualReconcile();
+  // 容器尺寸变了，预览方向提示要按新描边重算
+  scheduleAddPreviewFrame();
 };
 // #endregion 数据同步与布局刷新
 
@@ -4925,6 +4924,7 @@ onMounted(() => {
   containerObserver = new ResizeObserver(() => {
     invalidateCanvasScaleCache();
     refreshViewRect();
+    scheduleAddPreviewFrame();
   });
   if (canvasContainerRef.value) containerObserver.observe(canvasContainerRef.value);
   canvasContainerRef.value?.addEventListener('mousedown', handleCanvasMouseDownCapture, true);
@@ -5307,19 +5307,6 @@ defineExpose({
   border-radius: 4px;
   white-space: nowrap;
   pointer-events: none;
-}
-/* 箭头用屏幕坐标，所以定位在容器层 */
-.add-preview-arrow {
-  position: absolute;
-  visibility: hidden;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgb(var(--v-theme-primary));
-  pointer-events: none;
-  z-index: 1002;
 }
 
 /* 已粘贴为主题色实底、未粘贴为灰图标 */

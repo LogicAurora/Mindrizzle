@@ -47,10 +47,10 @@ interface StatusHint {
 
 const annotationHints = (tool: AnnotationTool): StatusHint[] => {
   if (tool === 'pen') return [{ icon: mdiFountainPen, text: '按住绘制' }];
-  if (tool === 'eraser') return [{ icon: mdiEraser, text: '点击擦除' }];
+  if (tool === 'eraser') return [{ icon: mdiEraser, text: '按住擦除' }];
   if (tool === 'text') return [{ icon: mdiFormatText, text: '点击放置文本' }];
   if (tool === 'select') return [{ icon: mdiCursorDefault, text: '点击选择批注' }];
-  return [{ icon: mdiVectorLine, text: '拖拽连接两块连线' }];
+  return [{ icon: mdiVectorLine, text: '拖拽连接两块' }];
 };
 
 const selectionHints = (): StatusHint[] => {

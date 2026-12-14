@@ -174,18 +174,28 @@ const spanPath = (start: number, end: number, frame: EdgeFrame): string => {
   return `${path}L${pointText(paramPoint(end, frame))}`;
 };
 
-/** 把所有视口外块的方向区间合并后转成一条 SVG path（多段折线用 M 分隔） */
-export const buildEdgeMarkerPath = (
-  blocks: readonly EdgeMarkerRect[],
-  frame: EdgeFrame,
-): string => {
-  if (frame.rectW <= 0 || frame.rectH <= 0) return '';
+const spansToPath = (spans: Span[], frame: EdgeFrame): string => {
   const parts: string[] = [];
-  for (const span of collectSpans(blocks, frame)) {
+  for (const span of spans) {
     const start = Math.max(span.start, 0);
     const end = Math.min(span.end, frame.perimeter);
     if (end - start < MIN_SPAN_PX) continue;
     parts.push(spanPath(start, end, frame));
   }
   return parts.join('');
+};
+
+/** 把所有视口外块的方向区间合并后转成一条 SVG path（多段折线用 M 分隔） */
+export const buildEdgeMarkerPath = (
+  blocks: readonly EdgeMarkerRect[],
+  frame: EdgeFrame,
+): string => {
+  if (frame.rectW <= 0 || frame.rectH <= 0) return '';
+  return spansToPath(collectSpans(blocks, frame), frame);
+};
+
+/** 单个矩形（加块预览）在描边上的方向提示，矩形已与视口相交时为空串 */
+export const buildRectEdgeMarkerPath = (rect: EdgeMarkerRect, frame: EdgeFrame): string => {
+  if (frame.rectW <= 0 || frame.rectH <= 0) return '';
+  return spansToPath(collectSpans([rect], frame), frame);
 };

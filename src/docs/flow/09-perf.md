@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-13 -->
+<!-- 最后验证: 2026-12-14 -->
 
 # 09 性能：节流与缓存
 
@@ -12,7 +12,7 @@ flowchart TB
     C["geometryRafId<br/>scheduleGeometryRefresh → recomputeMasks"]
     D["virtualRafId<br/>scheduleVirtualReconcile → runVirtualReconcileFrame<br/>每帧按批挂载/销毁块"]
     E["metricsFrame<br/>scheduleScrollMetrics"]
-    F["previewRafId<br/>updateAddPreview → applyAddPreview<br/>最高 30fps 采样，CSS transform 按屏幕刷新率插值；平移时隐藏"]
+    F["previewRafId<br/>updateAddPreview → applyAddPreview<br/>最高 30fps 采样，CSS transform 按屏幕刷新率插值；平移时隐藏<br/>视口外只命令式写描边 path 的 d，不再画鼠标旁箭头"]
     G["contentResizeFrame<br/>onContentResize → syncAutoHeight"]
     H["tmSyncRaf / bridgeRaf<br/>可见 popup 才测量，rAF 与延迟兜底互斥"]
     I["rtTargetFrame / rtVisibleFrame<br/>帧内缓存"]
@@ -109,7 +109,7 @@ flowchart LR
 - 新增逐帧路径 → 检查是否走 rAF + 是否读 DOM
 - 工具栏内部 pointermove 只更新交互态，不重新测量选区与浮层布局
 - Mermaid 源码编辑时不渲染预览；退出编辑后仅在源码改变时重绘
-- 新增块预览最高 30fps 采样，位置写入浮层 transform，由 CSS transition 按屏幕刷新率（60Hz）插值；自动避让位置缓存到布局或视口变更
+- 新增块预览最高 30fps 采样，位置写入浮层 transform，由 CSS transition 按屏幕刷新率（60Hz）插值；自动避让位置缓存到布局或视口变更；预览移出视口时的方向提示经 `ViewportEdgeMarkers` 暴露的 `setPreviewPath` 直接写 `path` 的 `d`，不要改成 props（逐帧变化会让整棵画布重渲染）
 - 曲别针指针命中按 content 坐标查邻近网格；仅在候选重算时重建索引
 - 视口外块提示（ViewportEdgeMarkers）只读 `viewRect` 缓存尺寸与 `layout`，方向段合并后写单条 `path`，不要改成逐块 DOM 节点；path 是 O(N) 字符串重建，所以在 pan 的 `flush: 'post'` watch 里按 `EDGE_MARKER_REFRESH_PX` 位移阈值降频、平移落定（`panRafId === 0`）补齐，不要挪进独立 rAF（会落后画布一帧）
 - 拖拽热路径禁止每帧重扫 `state.items`：吸附候选与落点目标在会话开始时快照，松手即清空（见 `04-drag-resize.md`）
