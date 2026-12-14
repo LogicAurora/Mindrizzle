@@ -54,5 +54,5 @@ tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-os = "2.4.0"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-notification = "2.8.0"
-xcap = "0.9.10"
+xcap = "0.10.0"
 
