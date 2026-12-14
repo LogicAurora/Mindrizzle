@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-11 -->
+<!-- 最后验证: 2026-12-14 -->
 
 # 03 交互会话状态机（MdrCanvas 内部）
 
@@ -118,6 +118,7 @@ flowchart TD
 - 优先级：批注模式 > 拖块 > 缩放 > 框选 > 平移 > 待机。
 - `resizeSession` 是普通变量、不带响应式，所以另设 `isResizing` 标志位给状态条用，在 `onResizeStart` / `onResizeStop` 成对切换。
 - 单选块时状态条追加块自定义的 `statusHintOf`（见 [../components/03-definition](../components/03-definition.md)），缺省走通用提示。
+- 状态条固定单行高度；完整提示放不下时只显示第一条并追加「全部」，单击状态条弹出完整提示。溢出判定用隐藏的最大宽度测量行，不靠换行或截断 CSS。
 
 ## abortSessions
 

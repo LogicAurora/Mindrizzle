@@ -5284,8 +5284,8 @@ defineExpose({
   left: 0;
   top: 0;
   visibility: hidden;
-  border: 2px dashed rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.08);
+  border: 2px dashed rgb(var(--v-theme-success));
+  background: rgba(var(--v-theme-success), 0.08);
   pointer-events: none;
   box-sizing: border-box;
   transition:
@@ -5299,8 +5299,8 @@ defineExpose({
   position: absolute;
   top: -26px;
   left: -2px;
-  background: rgb(var(--v-theme-primary));
-  color: rgb(var(--v-theme-on-primary));
+  background: rgb(var(--v-theme-success));
+  color: rgb(var(--v-theme-on-success));
   font-size: 12px;
   line-height: 1;
   padding: 4px 6px;

@@ -66,7 +66,7 @@ defineExpose({ setPreviewPath });
 
 /* 预览提示用副色区分：同一描边上可能同时有块方向提示 */
 .edge-preview-markers {
-  stroke: rgba(var(--v-theme-secondary), 0.95);
+  stroke: rgba(var(--v-theme-success), 0.95);
   stroke-width: 4;
 }
 </style>

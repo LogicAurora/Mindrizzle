@@ -90,23 +90,8 @@
       size="small"
       @click="emit('exit')"
     />
-    <!-- 选中项与笔触参数直接铺在工具条左侧，不再藏进二级菜单 -->
-    <AnnotationPanel
-      v-if="!isCompact && canShowPanel"
-      class="annotation-side-panel"
-      :selected="selected"
-      :tool="tool"
-      :stroke-width="strokeWidth"
-      :speed-enabled="speedEnabled"
-      @set-color="emit('set-color', $event)"
-      @set-stroke-width="emit('set-stroke-width', $event)"
-      @set-speed-enabled="emit('set-speed-enabled', $event)"
-      @update-selected="emit('update-selected', $event)"
-      @clear-selection="emit('clear-selection')"
-    />
-    <!-- 窄屏下工具条只占一行，参数卡片改由 dialog 承载，避免盖住画布 -->
     <v-btn
-      v-else-if="isCompact && canShowPanel"
+      v-if="isCompact && canShowPanel"
       v-tooltip:left="'批注参数'"
       :icon="mdiTune"
       variant="text"
@@ -118,6 +103,7 @@
         v-if="canShowPanel"
         :selected="selected"
         :tool="tool"
+        :color="color"
         :stroke-width="strokeWidth"
         :speed-enabled="speedEnabled"
         @set-color="emit('set-color', $event)"
@@ -128,6 +114,27 @@
       />
     </v-dialog>
   </SideToolbar>
+  <Teleport to=".canvas-container" defer>
+    <!-- 参数卡片固定到画布顶部，不挤在右侧工具条旁边 -->
+    <AnnotationPanel
+      v-if="visible && !isCompact && canShowPanel"
+      class="annotation-top-panel"
+      :style="{ zIndex: Z_LAYER.formatModePicker }"
+      :selected="selected"
+      :tool="tool"
+      :color="color"
+      :stroke-width="strokeWidth"
+      :speed-enabled="speedEnabled"
+      @mousedown.stop
+      @pointerdown.stop
+      @click.stop
+      @set-color="emit('set-color', $event)"
+      @set-stroke-width="emit('set-stroke-width', $event)"
+      @set-speed-enabled="emit('set-speed-enabled', $event)"
+      @update-selected="emit('update-selected', $event)"
+      @clear-selection="emit('clear-selection')"
+    />
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -148,6 +155,7 @@ import {
 
 import AnnotationPanel from './AnnotationPanel.vue';
 import SideToolbar from './Core/SideToolbar.vue';
+import { Z_LAYER } from './Core/zIndex.ts';
 import {
   DEFAULT_ANNOTATION_COLOR,
   type AnnotationItem,
@@ -252,14 +260,15 @@ const CONNECTOR_TOOLS: { value: ConnectorShape; title: string; icon: string }[] 
   padding: 6px;
 }
 
-/* 面板挂在 SideToolbar 左侧外，绝对定位避免把 28px 的图标列撑宽 */
-.annotation-side-panel {
+/* 参数卡片固定到画布顶部居中，避免挤占右侧 28px 工具条列 */
+.annotation-top-panel {
   position: absolute;
-  top: 50%;
-  right: calc(100% + 8px);
-  width: 248px;
-  max-height: 80vh;
+  top: 12px;
+  left: 50%;
+  width: 264px;
+  max-width: calc(100% - 24px);
+  max-height: 60vh;
   overflow-y: auto;
-  transform: translateY(-50%);
+  transform: translateX(-50%);
 }
 </style>

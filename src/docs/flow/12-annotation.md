@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-13 -->
+<!-- 最后验证: 2026-12-14 -->
 
 # 12 批注模式
 
@@ -56,15 +56,15 @@ flowchart TD
 
 ## 工具与语义
 
-| 工具   | 行为                                                                                        |
-| ------ | ------------------------------------------------------------------------------------------- |
-| select | 点击批注选中并展开设置面板（桌面贴工具条左侧，窄屏弹 dialog）；拖动移动，角点缩放，空点取消 |
-| pen    | 从按下点开始实时收集点；按鼠标移动速度调整粗细，慢速粗、快速细，松手时用 WASM 平滑          |
-| line   | 从起始块拖到目标块，生成两端锚定的直线                                                      |
-| arrow  | 同上，末端追加箭头三角                                                                      |
-| curve  | 同上，出弯方向与曲率可调                                                                    |
-| text   | 点击空白处新建文本框并就地编辑；点已有文本则继续编辑                                        |
-| eraser | 按指针到折线/采样曲线的距离判定，阈值 10 视觉像素；文本框按包围盒                           |
+| 工具   | 行为                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------- |
+| select | 点击批注选中并展开设置面板（桌面挂在顶部工具条下方，窄屏弹 dialog）；拖动移动，角点缩放，空点取消 |
+| pen    | 从按下点开始实时收集点；按鼠标移动速度调整粗细，慢速粗、快速细，松手时用 WASM 平滑                |
+| line   | 从起始块拖到目标块，生成两端锚定的直线                                                            |
+| arrow  | 同上，末端追加箭头三角                                                                            |
+| curve  | 同上，出弯方向与曲率可调                                                                          |
+| text   | 点击空白处新建文本框并就地编辑；点已有文本则继续编辑                                              |
+| eraser | 按指针到折线/采样曲线的距离判定，阈值 10 视觉像素；文本框按包围盒                                 |
 
 - 文本框以 `(x, y)` 为左上角，宽度/字号可调，普通展示渲染在 `.annotation-text-layer`（HTML），随 `.canvas` 的 CSS `zoom` 一起缩放。
 - 编辑态 textarea 单独 Teleport 到 `.canvas-container`，按视觉坐标与 `zoom` 换算尺寸，并压在 `Z_LAYER.annotationEditor`（1010）上；捕捉层始终保持 `pointer-events: auto`，因此编辑期的点击不会穿透去新建文本或触发画布/块操作。
@@ -93,15 +93,20 @@ flowchart TD
     TT["TableToolbar（选中表格块）"]
     AT["AnnotationToolbar（批注模式）"]
   end
+  subgraph 顶部居中
+    AP["AnnotationPanel（选中/笔触参数）"]
+  end
   E["Editor.vue"] -->|"批注模式时 v-if 不渲染"| W
   TT --> ST["SideToolbar 外壳"]
   AT --> ST
+  AT --> AP
   ST -->|"pointerdown / mousedown / click 全 stop"| C[".canvas-container"]
+  AP -->|"pointerdown / mousedown / click 全 stop"| C
 ```
 
-- 两个浮层工具条共用 `Core/SideToolbar.vue`：桌面贴右侧中部，窄屏为底部居中上移 60px，宽度随内容自适应。
+- `AnnotationToolbar` 仍复用 `SideToolbar` 贴在右侧中部；参数卡片独立 Teleport 到 `.canvas-container` 并固定在顶部居中，不再挤在工具条左侧。
 - 槽位互斥由宿主控制：批注模式隐藏 `AddBlockPicker`，选中表格块时隐藏添加块锚点，退出后自动回位。
-- WheelSwitch 的滚轮展开监听挂在 window 捕获阶段，只认 `.canvas-container` 内的 wheel；工具条在 `Z_LAYER.formatModePicker`（1010，高于捕捉层 1007）且吞掉指针事件，所以滚轮与点击都不会穿透到画布或 WheelSwitch。
+- WheelSwitch 的滚轮展开监听挂在 window 捕获阶段，只认 `.canvas-container` 内的 wheel；工具条与参数卡片都在 `Z_LAYER.formatModePicker`（1010，高于捕捉层 1007）且吞掉指针事件，所以滚轮与点击都不会穿透到画布或 WheelSwitch。
 
 ## 维护提示
 
@@ -110,7 +115,7 @@ flowchart TD
 - 新增批注样式（颜色/粗细）必须走 `AnnotationLayer` 的 scoped CSS 与 `--annotation-color` 变量，不要写内联 SVG 颜色
 - 工具按「指针/画笔/橡皮 → 连接线 → 文本 → 颜色 → 清空/退出」分组，组间用 `v-divider` 分隔；`v-divider` 在 `align-items: center` 的列里默认宽 0，宽度统一由 `SideToolbar.vue` 的 `:deep(.v-divider)` 兜底
 - 连接线不再走二级菜单：直线/箭头/曲线各占一个按钮，当前工具用 `variant="flat"` + `primary` 高亮
-- 选中项参数与笔触参数由 `AnnotationPanel.vue` 渲染（`selected` 优先，其次 `tool === 'pen'`）：桌面是常驻工具条左侧的绝对定位 `v-card`，避免把 28px 图标列撑宽；`useDisplay().xs` 下改为 `v-dialog`（宽 360）并由工具条上的参数按钮唤出，选中不会自动弹窗
+- 选中项参数与笔触参数由 `AnnotationPanel.vue` 渲染（`selected` 优先，其次 `tool === 'pen'`）：桌面是 Teleport 到画布顶部居中的 `v-card`，`useDisplay().xs` 下改为 `v-dialog`（宽 360）并由工具条上的参数按钮唤出，选中不会自动弹窗
 - 批注侧栏与画布工具条必须同宽：配色按钮等非图标按钮要锁 `28px`，`small` 图标按钮本身 28px，两侧 padding 均为 4px
 - 文本框命中按估算包围盒（`textBoxOf`），调整字号/宽度时同步估算公式
 - 文本框编辑器坐标走 `toViewport`（content → 容器视觉坐标），改缩放换算时同步这里与 `zIndex.ts`
