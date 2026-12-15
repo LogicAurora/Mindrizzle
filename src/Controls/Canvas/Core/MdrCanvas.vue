@@ -4214,6 +4214,7 @@ const addComponent = (
   // 插入块抽出时沿用原 uuid，组件数据目录直接复用，不用等异步复制
   preferredUuid?: string,
 ): string | null => {
+  if (isAnnotationMode.value) return null;
   const meta = componentMetaOf(key);
   if (!meta) return null;
   const uuid =
