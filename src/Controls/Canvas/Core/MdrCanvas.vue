@@ -724,10 +724,17 @@ const canvasStyle = computed<CSSProperties>(() => ({
   transform: `translate(${(pan.x + origin.x) / zoom.value}px, ${(pan.y + origin.y) / zoom.value}px)`,
   transformOrigin: '0 0',
 }));
-const canvasFloatingLayerStyle = computed<CSSProperties>(() => ({
-  ...canvasStyle.value,
-  zIndex: Z_LAYER.textSelectionToolbar,
-}));
+// 浮层用 fixed 脱离 .canvas-container 的 overflow:clip，否则近顶部的工具栏会被容器裁掉、看起来像被 v-toolbar 盖住；
+// 补上容器相对视口的偏移（除以 zoom 抵消 zoom 缩放）后坐标系仍与 .canvas 对齐
+const canvasFloatingLayerStyle = computed<CSSProperties>(() => {
+  const left = viewRect.value?.left ?? 0;
+  const top = viewRect.value?.top ?? 0;
+  return {
+    ...canvasStyle.value,
+    translate: `${left / zoom.value}px ${top / zoom.value}px`,
+    zIndex: Z_LAYER.textSelectionToolbar,
+  };
+});
 // #endregion 缩放与画布变换
 
 // 点阵需随 pan 平移且附着内容网格，所以周期取 tile*zoom，按 (pan+origin+extend) 对周期取余对齐原点
@@ -4072,6 +4079,14 @@ const onResize = () => {
   // 容器尺寸变了，预览方向提示要按新描边重算
   scheduleAddPreviewFrame();
 };
+
+// 路由切换的滑动过渡期间容器带 transform，量到的 viewRect 偏移是错的，过渡结束必须重测
+const onTransformTransitionEnd = (event: TransitionEvent) => {
+  if (event.propertyName !== 'transform') return;
+  const target = event.target;
+  if (!(target instanceof Element) || !target.contains(canvasContainerRef.value)) return;
+  refreshViewRect();
+};
 // #endregion 数据同步与布局刷新
 
 // #region 自动布局与添加
@@ -4940,6 +4955,7 @@ onMounted(() => {
   window.addEventListener('mouseup', trackLeftButtonUp, true);
   window.addEventListener('mouseup', onRightClickTextSelectionMouseUp, true);
   window.addEventListener('resize', onResize);
+  window.addEventListener('transitionend', onTransformTransitionEnd, true);
   // ProseMirror 会冒泡拦截 mousemove，所以监听用捕获阶段
   window.addEventListener('mousemove', updateSelection, true);
   window.addEventListener('mouseup', finishSelection);
@@ -4981,6 +4997,7 @@ onUnmounted(() => {
   window.removeEventListener('mouseup', trackLeftButtonUp, true);
   window.removeEventListener('mouseup', onRightClickTextSelectionMouseUp, true);
   window.removeEventListener('resize', onResize);
+  window.removeEventListener('transitionend', onTransformTransitionEnd, true);
   window.removeEventListener('mousemove', updateSelection, true);
   window.removeEventListener('mouseup', finishSelection);
   window.removeEventListener('mousemove', updatePan, true);
@@ -5177,8 +5194,9 @@ defineExpose({
     'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', 'Courier New', monospace !important;
 }
 
+/* fixed 才能逃出 .canvas-container 的 overflow:clip，让浮层盖过 v-toolbar 与容器内工具栏 */
 .canvas-floating-layer {
-  position: absolute;
+  position: fixed;
   left: 0;
   top: 0;
   width: 100%;
