@@ -4,7 +4,12 @@ import { listen } from '@tauri-apps/api/event';
 
 import { fileOperations } from '../fileOperations';
 import { noteFileContextOf, type NoteFileLocation } from '../fileOperations/types';
-import { loadEditorComponent, storePendingEditorBody, type EditorBodyResult } from './editorRoute';
+import {
+  loadEditorComponent,
+  preloadEditorBlocks,
+  storePendingEditorBody,
+  type EditorBodyResult,
+} from './editorRoute';
 import {
   isDebugLoadingEnabled,
   noteLoadControllerKey,
@@ -34,7 +39,7 @@ export function useOpenNote() {
           (error: unknown) => ({ error }),
         );
       storePendingEditorBody(noteContext, bodyPromise);
-      await Promise.all([loadEditorComponent(), bodyPromise]);
+      await Promise.all([loadEditorComponent(), bodyPromise, preloadEditorBlocks(bodyPromise)]);
       const didNavigate = await startEditorTransition(
         {
           name: 'editor',

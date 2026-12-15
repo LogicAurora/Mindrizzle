@@ -233,6 +233,7 @@ import {
   useId,
   type Component,
   type CSSProperties,
+  provide,
 } from 'vue';
 
 import 'excalifont/style.css';
@@ -552,6 +553,8 @@ const refreshViewRect = () => {
 // #region 平移与原点重定位
 const pan = reactive({ x: 0, y: 0 });
 const isPanning = ref(false);
+
+provide('isMdrCanvasPanning', isPanning);
 
 // 坐标无限增长会溢出，所以过大时把块坐标整体并入 origin 重定位（屏幕位置不变）
 const origin = reactive({ x: 0, y: 0 });

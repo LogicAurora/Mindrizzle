@@ -116,6 +116,23 @@ const blockMetaModules = import.meta.glob('../Components/**/*.block.ts', {
 });
 // 只扫块本身所在目录；子目录（RichEditor/、CodeBlock/）由各自的 .block.ts 直接引用，避免被异步包装
 const blockComponentModules = import.meta.glob('../Components/*.vue');
+const blockComponentLoaders = new Map<string, AsyncComponentLoader>();
+
+// 记忆化 loading Promise，使打开前的预加载能在挂载时直接命中已解析结果
+const rememberLoader = (key: string, loader: AsyncComponentLoader): AsyncComponentLoader => {
+  let pending: ReturnType<AsyncComponentLoader> | null = null;
+  const load: AsyncComponentLoader = () => {
+    if (!pending) {
+      pending = loader().catch((error) => {
+        pending = null;
+        throw error;
+      });
+    }
+    return pending;
+  };
+  blockComponentLoaders.set(key, load);
+  return load;
+};
 
 const loadBuiltinBlocks = (): AnyBlockDefinition[] =>
   Object.entries(blockMetaModules)
@@ -127,7 +144,7 @@ const loadBuiltinBlocks = (): AnyBlockDefinition[] =>
       if (!loader) throw new Error(`块 ${meta.key} 缺少同名组件文件：${metaPath}`);
       return {
         ...meta,
-        component: defineAsyncComponent(loader as AsyncComponentLoader),
+        component: defineAsyncComponent(rememberLoader(meta.key, loader as AsyncComponentLoader)),
       };
     })
     .sort(
@@ -140,6 +157,12 @@ registerBlocks(loadBuiltinBlocks());
 export const CANVAS_COMPONENTS = blockDefinitions();
 
 export type ComponentKey = string;
+
+export const preloadBlockComponent = async (key: ComponentKey): Promise<void> => {
+  const loader = blockComponentLoaders.get(key);
+  if (!loader) return;
+  await loader();
+};
 
 export const DEFAULT_COMPONENT_KEY: ComponentKey = 'RichTextEditor';
 

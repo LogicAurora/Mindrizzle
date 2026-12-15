@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-06 -->
+<!-- 最后验证: 2026-12-15 -->
 
 # 08 序列化与加载
 
@@ -34,6 +34,23 @@ flowchart TD
   M --> N["loadConfig 各组件"]
   N --> O["recomputeMasks"]
 ```
+
+## 图 8.8 打开前的块预加载
+
+```mermaid
+flowchart TD
+  A["便签卡片 / 外部文件打开"] --> B["getNoteBody 并行启动"]
+  B --> C["loadEditorComponent 预载编辑页 chunk"]
+  B --> D["preloadEditorBlocks 等正文返回"]
+  D --> E["JSON.parse 收集 items[*].component"]
+  E --> F["blockDefinitionOf 校验已知块"]
+  F --> G["preloadBlockComponent 触发记忆化异步 loader"]
+  G --> H["块组件 chunk 与 richTextExtension 在过渡帘内就绪"]
+  H --> I["MdrCanvas.load 挂载时直接命中已解析组件"]
+```
+
+- 非 raw 块在 `canvasComponents.ts` 注册时用记忆化 loader（同一 loading Promise 共享预加载与 `defineAsyncComponent`），避免挂载时二次 import。
+- 预加载只是提速：`preloadEditorBlocks` 内部吞掉失败，不阻断打开；`Editor.vue` 直接进入（无 pending body）时也会并行调用 `preloadNoteBlocks`。
 
 ## 图 8.6 编辑器路由离开保护
 
@@ -176,3 +193,4 @@ flowchart TD
 - 改复制/粘贴语义 → 更新图 8.4
 - 改批注结构 → 更新图 8.1、8.2 与 12-annotation
 - 改编辑器保存或离开保护 → 更新图 8.6
+- 改打开前的块预加载 → 更新图 8.8

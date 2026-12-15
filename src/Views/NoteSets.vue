@@ -25,6 +25,7 @@ import {
   mdiFileDocumentOutline,
   mdiFilePdfBox,
   mdiFolderMove,
+  mdiFolderOutline,
   mdiInformationOutline,
   mdiLanguageHtml5,
   mdiMagnify,
@@ -53,6 +54,7 @@ import WorkspaceSwitcher from '../Controls/WorkspaceSwitcher.vue';
 import type { ExportFormat } from '../utils/noteExport/types';
 import {
   loadEditorComponent,
+  preloadEditorBlocks,
   storePendingEditorBody,
   type EditorBodyResult,
   type EditorNoteRef,
@@ -87,6 +89,7 @@ import {
   loadTagLibrary,
   rememberTags,
   resolveTagColor,
+  resolveTagTextColor,
   sanitizeTags,
   type TagLibraryChange,
 } from '../utils/tagStore';
@@ -155,7 +158,7 @@ async function prepareEditor(note: EditorNoteRef) {
     );
   storePendingEditorBody(note, bodyPromise);
   try {
-    await Promise.all([preloadEditor(), bodyPromise]);
+    await Promise.all([preloadEditor(), bodyPromise, preloadEditorBlocks(bodyPromise)]);
   } finally {
     unlisten?.();
   }
@@ -864,6 +867,14 @@ function toggleSelect(item: NoteSetItem) {
     : [...selectedKeys.value, key];
 }
 
+function onCardTagClick(noteSet: NoteSetItem, tag: string) {
+  if (isSelectMode.value) {
+    toggleSelect(noteSet);
+    return;
+  }
+  toggleSelectedTag(tag);
+}
+
 function enterSelectMode() {
   isSelectMode.value = true;
 }
@@ -1439,7 +1450,12 @@ function formatUpdatedAt(timestamp: number): string {
                   />
                 </template>
                 <template #append>
-                  <v-chip :color="resolveTagColor(tag)" size="x-small" variant="tonal">
+                  <v-chip
+                    :color="resolveTagColor(tag)"
+                    :style="{ color: resolveTagTextColor(tag) }"
+                    size="x-small"
+                    variant="flat"
+                  >
                     {{ tagNoteCounts.get(tag) ?? 0 }}
                   </v-chip>
                 </template>
@@ -1567,9 +1583,11 @@ function formatUpdatedAt(timestamp: number): string {
           <v-chip
             v-for="tag in availableTags"
             :key="tag"
+            :class="{ 'note-tag-chip--active': selectedTags.includes(tag) }"
             :color="resolveTagColor(tag)"
-            :variant="selectedTags.includes(tag) ? 'flat' : 'tonal'"
+            :style="{ color: resolveTagTextColor(tag) }"
             size="small"
+            variant="flat"
             @click="toggleSelectedTag(tag)"
           >
             {{ tag }}
@@ -1637,82 +1655,138 @@ function formatUpdatedAt(timestamp: number): string {
               :class="{
                 'note-sets-card--selecting': isSelectMode,
                 'note-sets-card--selected': isSelected(noteSet),
-                'note-sets-card--previewed': isWideLayout && previewKey === noteSetKeyOf(noteSet),
+                'note-sets-card--previewed':
+                  !isSelectMode && isWideLayout && previewKey === noteSetKeyOf(noteSet),
               }"
               :style="{ animationDelay: `${Math.min(index, 12) * 40}ms` }"
+              elevation="0"
               hover
+              rounded="lg"
               @click="onCardClick(noteSet)"
               @pointerenter="setPreviewNote(noteSet)"
             >
-              <v-card-title class="d-flex align-center ga-2">
-                <v-icon
-                  v-if="isSelectMode"
-                  :icon="isSelected(noteSet) ? mdiCheckboxMarked : mdiCheckboxBlankOutline"
-                  :color="isSelected(noteSet) ? 'primary' : undefined"
-                  size="small"
-                />
-                <span class="text-truncate">{{ noteSet.name }}</span>
-                <v-spacer />
-                <v-btn
-                  v-if="!isSelectMode"
-                  :icon="isPinnedNote(noteSet) ? mdiStar : mdiStarOutline"
-                  :color="isPinnedNote(noteSet) ? 'warning' : undefined"
-                  :title="isPinnedNote(noteSet) ? '取消置顶' : '置顶'"
-                  density="comfortable"
-                  size="small"
-                  variant="text"
-                  @click.stop="togglePin(noteSet)"
-                />
-              </v-card-title>
-              <v-card-subtitle class="d-flex flex-wrap ga-x-3 ga-y-1 text-caption">
-                <span>编辑 {{ formatUpdatedAt(noteSet.updatedAt) }}</span>
-                <span class="text-medium-emphasis">{{ noteSet.fileName }}.mdrf</span>
-                <span v-if="lastOpenedAt(noteSet)" class="text-medium-emphasis">
-                  打开 {{ formatUpdatedAt(lastOpenedAt(noteSet)!) }}
-                </span>
-              </v-card-subtitle>
-              <v-card-subtitle
-                v-if="activeSection.kind === 'external'"
-                class="note-sets-card__location text-truncate text-caption"
-                :title="noteSet.filePath ?? '浏览器本地存储'"
+              <v-sheet
+                class="note-sets-card__top"
+                :rounded="isSelectMode ? 'lg' : 't-lg'"
+                color="surface-variant"
+                elevation="2"
               >
-                位置 {{ noteSet.filePath ?? '浏览器本地存储' }}
-              </v-card-subtitle>
-              <v-card-text>
-                <div class="note-sets-card__desc">{{ noteSet.description || '暂无描述' }}</div>
-                <div v-if="noteSet.tag.length" class="mt-2 d-flex flex-wrap ga-1">
-                  <v-chip
-                    v-for="tag in noteSet.tag"
-                    :key="tag"
-                    :color="resolveTagColor(tag)"
-                    size="x-small"
-                    variant="tonal"
+                <v-card-title class="note-sets-card__title d-flex align-center ga-2 px-4 pt-3 pb-0">
+                  <v-icon
+                    v-if="isSelectMode"
+                    :icon="isSelected(noteSet) ? mdiCheckboxMarked : mdiCheckboxBlankOutline"
+                    :color="isSelected(noteSet) ? 'primary' : undefined"
+                    size="small"
+                  />
+                  <span class="text-truncate">{{ noteSet.name }}</span>
+                  <v-btn
+                    v-if="!isSelectMode"
+                    :icon="isPinnedNote(noteSet) ? mdiStar : mdiStarOutline"
+                    :color="isPinnedNote(noteSet) ? 'warning' : undefined"
+                    :title="isPinnedNote(noteSet) ? '取消置顶' : '置顶'"
+                    density="comfortable"
+                    size="small"
+                    variant="text"
+                    @click.stop="togglePin(noteSet)"
+                  />
+                </v-card-title>
+                <v-card-subtitle
+                  class="note-sets-card__meta d-flex flex-wrap ga-x-2 ga-y-1 px-4 pt-0 pb-0"
+                >
+                  <span>编辑 {{ formatUpdatedAt(noteSet.updatedAt) }}</span>
+                  <span v-if="lastOpenedAt(noteSet)">
+                    打开 {{ formatUpdatedAt(lastOpenedAt(noteSet)!) }}
+                  </span>
+                  <span class="text-medium-emphasis">{{ noteSet.fileName }}.mdrf</span>
+                </v-card-subtitle>
+                <v-card-text class="note-sets-card__body px-4 pt-2 pb-7">
+                  <div class="note-sets-card__desc">{{ noteSet.description || '暂无描述' }}</div>
+                  <div
+                    v-if="noteSet.tag.length || activeSection.kind === 'external'"
+                    class="note-sets-card__footer"
                   >
-                    {{ tag }}
-                  </v-chip>
-                </div>
-              </v-card-text>
-              <v-card-actions v-if="!isSelectMode" @click.stop>
-                <v-btn @click="openDetail(noteSet)" :icon="mdiInformationOutline" variant="text" />
-                <v-btn
-                  @click="openEditor(noteSet)"
-                  @pointerenter="preloadEditor"
-                  @focus="preloadEditor"
+                    <div v-if="noteSet.tag.length" class="note-sets-card__tags">
+                      <v-chip
+                        v-for="tag in noteSet.tag"
+                        :key="tag"
+                        :class="{ 'note-tag-chip--active': selectedTags.includes(tag) }"
+                        :clickable="!isSelectMode"
+                        :color="resolveTagColor(tag)"
+                        :style="{ color: resolveTagTextColor(tag) }"
+                        :title="`按标签筛选：${tag}`"
+                        size="x-small"
+                        variant="flat"
+                        @click.stop="onCardTagClick(noteSet, tag)"
+                      >
+                        {{ tag }}
+                      </v-chip>
+                    </div>
+                    <div
+                      v-if="activeSection.kind === 'external'"
+                      class="note-sets-card__location text-caption d-flex align-center ga-1"
+                      :title="noteSet.filePath ?? '浏览器本地存储'"
+                    >
+                      <v-icon :icon="mdiFolderOutline" class="flex-shrink-0" size="14" />
+                      <span class="text-truncate">
+                        {{ noteSet.filePath ?? '浏览器本地存储' }}
+                      </span>
+                    </div>
+                  </div>
+                </v-card-text>
+              </v-sheet>
+              <div class="note-sets-card__junction">
+                <v-fab
+                  v-if="!isSelectMode"
                   :icon="mdiPencil"
                   :loading="noteSet.loading"
-                  class="ms-2"
+                  class="note-sets-card__edit-fab"
+                  color="primary"
+                  title="编辑"
+                  @pointerenter="preloadEditor"
+                  @focus="preloadEditor"
+                  @click.stop="openEditor(noteSet)"
+                />
+              </div>
+              <v-card-actions v-if="!isSelectMode" class="note-sets-card__actions" @click.stop>
+                <v-btn
+                  size="small"
                   variant="text"
+                  :icon="mdiInformationOutline"
+                  title="查看详情"
+                  @click="openDetail(noteSet)"
+                />
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :icon="mdiContentCopy"
+                  title="创建副本"
+                  @click="copyFromCard(noteSet)"
+                />
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :icon="mdiRenameBox"
+                  title="重命名"
+                  @click="openRenameNote(noteSet)"
                 />
                 <v-btn
                   v-if="isWebEnv && activeSection.kind === 'workspace'"
-                  @click="exportNoteSet(noteSet)"
-                  :icon="mdiDownload"
-                  :loading="exportingFileName === noteSet.fileName"
+                  size="small"
                   variant="text"
+                  :icon="mdiDownload"
+                  title="导出"
+                  :loading="exportingFileName === noteSet.fileName"
+                  @click="exportNoteSet(noteSet)"
                 />
                 <v-menu v-if="activeSection.kind === 'external'" location="bottom end">
                   <template #activator="{ props: menuProps }">
-                    <v-btn v-bind="menuProps" :icon="mdiFolderMove" variant="text" />
+                    <v-btn
+                      v-bind="menuProps"
+                      size="small"
+                      variant="text"
+                      :icon="mdiFolderMove"
+                      title="移动到工作区"
+                    />
                   </template>
                   <v-list density="compact" min-width="200">
                     <v-list-item
@@ -1726,17 +1800,20 @@ function formatUpdatedAt(timestamp: number): string {
                 </v-menu>
                 <v-btn
                   v-if="activeSection.kind === 'external'"
-                  @click="removeExternalNote(noteSet)"
-                  :icon="mdiClose"
+                  size="small"
                   variant="text"
+                  :icon="mdiClose"
+                  title="移出列表"
+                  @click="removeExternalNote(noteSet)"
                 />
                 <v-menu v-if="canMoveNote" location="bottom end">
                   <template #activator="{ props: menuProps }">
                     <v-btn
                       v-bind="menuProps"
+                      size="small"
+                      variant="text"
                       :icon="mdiFolderMove"
                       title="移动到工作区"
-                      variant="text"
                     />
                   </template>
                   <v-list density="compact" min-width="200">
@@ -1754,36 +1831,13 @@ function formatUpdatedAt(timestamp: number): string {
                   <template #activator="{ props: menuProps }">
                     <v-btn
                       v-bind="menuProps"
+                      size="small"
+                      variant="text"
                       :icon="mdiDotsVertical"
                       title="更多操作"
-                      variant="text"
                     />
                   </template>
                   <v-list density="compact" min-width="160">
-                    <v-list-item @click="togglePin(noteSet)">
-                      <template #prepend>
-                        <v-icon
-                          :icon="isPinnedNote(noteSet) ? mdiStar : mdiStarOutline"
-                          :color="isPinnedNote(noteSet) ? 'warning' : undefined"
-                          size="small"
-                        />
-                      </template>
-                      <v-list-item-title>
-                        {{ isPinnedNote(noteSet) ? '取消置顶' : '置顶' }}
-                      </v-list-item-title>
-                    </v-list-item>
-                    <v-list-item @click="openRenameNote(noteSet)">
-                      <template #prepend>
-                        <v-icon :icon="mdiRenameBox" size="small" />
-                      </template>
-                      <v-list-item-title>重命名</v-list-item-title>
-                    </v-list-item>
-                    <v-list-item @click="copyFromCard(noteSet)">
-                      <template #prepend>
-                        <v-icon :icon="mdiContentCopy" size="small" />
-                      </template>
-                      <v-list-item-title>创建副本</v-list-item-title>
-                    </v-list-item>
                     <v-list-item @click="openExport(noteSet, 'html')">
                       <template #prepend>
                         <v-icon :icon="mdiLanguageHtml5" size="small" />
@@ -1835,8 +1889,9 @@ function formatUpdatedAt(timestamp: number): string {
                 v-for="tag in previewNote.tag"
                 :key="tag"
                 :color="resolveTagColor(tag)"
+                :style="{ color: resolveTagTextColor(tag) }"
                 size="x-small"
-                variant="tonal"
+                variant="flat"
               >
                 {{ tag }}
               </v-chip>
@@ -2026,9 +2081,9 @@ function formatUpdatedAt(timestamp: number): string {
 /* 列宽随内容区自适应，窗口变窄时自然减少列数而不是把卡片挤瘦 */
 .note-sets-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 16px;
-  align-items: stretch;
+  align-items: start;
   transition: opacity 160ms ease;
 }
 
@@ -2036,15 +2091,52 @@ function formatUpdatedAt(timestamp: number): string {
   opacity: 0.72;
 }
 
-/* 同行卡片由 grid 拉齐，描述区吃满剩余高度，操作栏统一贴底 */
+/* MD3 双层卡片：上区承载标题与内容，下区紧凑放操作 */
 .note-sets-card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  overflow: visible;
   cursor: pointer;
 }
 
-.note-sets-card__location {
+.note-sets-card__top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.note-sets-card__title {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.35;
+  min-height: 0;
+}
+
+.note-sets-card__title > span {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.note-sets-card__meta {
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+/* 交界处只占零高，FAB 绝对定位居中落在上下两区的分界线上 */
+.note-sets-card__junction {
+  position: relative;
+  z-index: 2;
+  height: 0;
+}
+
+.note-sets-card__edit-fab {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  transform: translateY(-50%);
 }
 
 /* 描述固定两行，避免长文本把同行卡片全拉高 */
@@ -2055,8 +2147,45 @@ function formatUpdatedAt(timestamp: number): string {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  min-height: 2.5em;
+  min-height: 2.4em;
+  font-size: 0.8125rem;
+  line-height: 1.5;
   color: rgba(var(--v-theme-on-surface), 0.72);
+}
+
+/* 标签与位置同行排布，宽度够时占满横向空间，窄屏自动换行 */
+.note-sets-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+}
+
+.note-sets-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.note-sets-card__location {
+  min-width: 0;
+}
+
+.note-sets-card__tags + .note-sets-card__location {
+  margin-inline-start: auto;
+}
+
+.note-tag-chip--active {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 1px;
+}
+
+/* 底部只放操作栏，右侧留出交界处 FAB 的位置 */
+.note-sets-card__actions {
+  align-items: center;
+  min-height: 48px;
+  padding: 0 72px 0 8px;
 }
 
 /* 多选时整卡是热区，要挡住文本选择让点击稳定落成切换 */
@@ -2064,14 +2193,9 @@ function formatUpdatedAt(timestamp: number): string {
   user-select: none;
 }
 
-/* 用 outline 而非 border：卡片尺寸不变，网格不会因选中而抖动 */
-.note-sets-card--selected {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: -2px;
-}
-
-.note-sets-card :deep(.v-card-text) {
-  flex: 1 1 auto;
+/* 选中描边走外扩阴影，负偏移的 outline 会被内部 v-sheet 盖住 */
+.note-sets-card.note-sets-card--selected {
+  box-shadow: 0 0 0 2px rgb(var(--v-theme-primary));
 }
 
 /* 哨兵不占列位，否则会白白多出一格 */
@@ -2152,8 +2276,8 @@ function formatUpdatedAt(timestamp: number): string {
   color: rgba(var(--v-theme-on-surface), 0.5);
 }
 
-.note-sets-card--previewed {
-  box-shadow: 0 0 0 1px rgba(var(--v-theme-primary), 0.5);
+.note-sets-card.note-sets-card--previewed {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.55);
 }
 
 .note-sets-scroll::-webkit-scrollbar {
@@ -2190,6 +2314,11 @@ function formatUpdatedAt(timestamp: number): string {
 @media (max-width: 599px) {
   .note-sets-grid {
     gap: 12px;
+  }
+
+  .note-sets-card__desc {
+    line-clamp: 4;
+    -webkit-line-clamp: 4;
   }
 }
 

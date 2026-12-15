@@ -72,7 +72,7 @@
             </div>
           </Teleport>
           <TextSelectionToolbar
-            :visible="isTextSelectionToolbarVisible && !pendingApply"
+            :visible="isTextSelectionToolbarVisible && !pendingApply && !isMdrCanvasPanning"
             :position="toolbarPosition"
             :is-below-selection="isToolbarBelowSelection"
             :is-bold-active="isBoldActive"
@@ -224,7 +224,17 @@ import blockHandle from './extensions/block-handle.vue';
 import SlashMenu from './extensions/SlashMenu.vue';
 import MentionMenu from './extensions/MentionMenu.vue';
 import RowDropIndicator from './extensions/RowDropIndicator.vue';
-import { ref, shallowRef, onMounted, onUnmounted, computed, reactive, watch, nextTick } from 'vue';
+import {
+  ref,
+  shallowRef,
+  onMounted,
+  onUnmounted,
+  computed,
+  reactive,
+  watch,
+  nextTick,
+  inject,
+} from 'vue';
 import { ProseKit, useDocChange } from '@prosekit/vue';
 import { mdiNoteText } from '@mdi/js';
 import { isTauri } from '@tauri-apps/api/core';
@@ -282,6 +292,8 @@ const openNote = useOpenNote();
 const readOnly = computed(() => props.base.readOnly === true);
 const richTextConfig = computed(() => props.config as RichTextConfig);
 const autoHeight = computed(() => richTextConfig.value.autoHeight === true);
+
+const isMdrCanvasPanning = inject('isMdrCanvasPanning', ref(false));
 
 // 块组件是 base 的父级、inject 拿不到子级 provide，所以经 ref 取 base 暴露的 controller
 const baseRef = ref<{

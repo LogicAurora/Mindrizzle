@@ -137,3 +137,21 @@ const colorIndex = computed(() => {
 
 export const resolveTagColor = (name: string): string =>
   colorIndex.value.get(name) ?? defaultColorOf(name);
+
+const TAG_LUMINANCE_LIGHT = 0.62;
+const RGB_CHANNEL_MAX = 255;
+const LUMINANCE_R = 0.299;
+const LUMINANCE_G = 0.587;
+const LUMINANCE_B = 0.114;
+const TAG_TEXT_ON_LIGHT = '#1c1b1f';
+const TAG_TEXT_ON_DARK = '#ffffff';
+
+// 浅色标签底上若沿用标签本色当文字会看不清，按亮度切换深浅对比色
+export const resolveTagTextColor = (name: string): string => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(resolveTagColor(name).trim())?.[1];
+  if (!hex) return TAG_TEXT_ON_DARK;
+  const channels = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+  const [r, g, b] = channels;
+  const luminance = (LUMINANCE_R * r + LUMINANCE_G * g + LUMINANCE_B * b) / RGB_CHANNEL_MAX;
+  return luminance > TAG_LUMINANCE_LIGHT ? TAG_TEXT_ON_LIGHT : TAG_TEXT_ON_DARK;
+};

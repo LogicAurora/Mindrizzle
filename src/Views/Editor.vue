@@ -151,6 +151,7 @@ import { screenToContent } from '../utils/canvasCoords';
 import { fileOperations, noteFileLocationOf } from '../fileOperations';
 import { invokeCommand } from '../utils/invoke';
 import { getErrorMessage } from '../utils/getErrorMessage.ts';
+import { preloadNoteBlocks } from '../utils/editorPreload';
 import { takePendingEditorBody } from '../utils/editorRoute';
 import { touchNoteSetUpdatedAt } from '../utils/noteSetStore';
 import { setCurrentNote } from '../utils/noteContext';
@@ -373,7 +374,10 @@ const load = async () => {
     ? await pendingEditorBody
     : await fileOperations.getNoteBody(noteLocation, isDebugLoadingEnabled.value);
   if ('error' in raw) throw raw.error;
-  await MdrCRef.value?.load(raw.content ?? '');
+  const content = raw.content ?? '';
+  const canvasLoad = MdrCRef.value?.load(content);
+  void preloadNoteBlocks(content);
+  await canvasLoad;
   lastSavedContent = MdrCRef.value?.save() ?? '';
 };
 

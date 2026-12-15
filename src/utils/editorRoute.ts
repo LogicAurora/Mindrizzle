@@ -2,6 +2,17 @@ export const loadEditorComponent = () => import('../Views/Editor.vue');
 
 export type EditorBodyResult = { content: string } | { error: unknown };
 
+export async function preloadEditorBlocks(bodyPromise: Promise<EditorBodyResult>): Promise<void> {
+  const result = await bodyPromise;
+  if ('error' in result) return;
+  try {
+    const { preloadNoteBlocks } = await import('./editorPreload');
+    await preloadNoteBlocks(result.content);
+  } catch {
+    // 预加载只是提速，失败不阻断打开
+  }
+}
+
 export interface EditorNoteRef {
   fileName: string;
   dir?: string;
