@@ -33,7 +33,7 @@
       <!-- 虚拟化切换必须换 key：自带壳的块只有整体重建才会重新 mount 内部编辑器 -->
       <component
         v-for="item in state.items"
-        :key="`${item.uuid}-${isVirtualized(item.uuid) ? 'v' : 'a'}`"
+        :key="`${documentEpoch}-${item.uuid}-${isVirtualized(item.uuid) ? 'v' : 'a'}`"
         :is="blockHostOf(item)"
         :ref="componentRefOf(item)"
         v-bind="blockDefinitionPropsOf(item)"
@@ -336,6 +336,8 @@ const state = reactive({
   items: [] as CanvasItem[],
   selectedIds: new Set<string>(),
 });
+// 同 uuid 块（复制笔记）切文档时也必须整体重建，所以把文档代次带进块 key
+const documentEpoch = ref(0);
 
 // 块对象已 markRaw（拖拽逐帧写 layout 不再触发全表 diff），所以纯几何变更须经版本号显式刷新
 const layoutVersion = ref(0);
@@ -652,10 +654,16 @@ const visualY = (v: number) => contentToVisual(canvasTransform(), 0, v).y;
 
 // .canvas 以左上角为缩放锚点会让中心内容跑偏，所以以容器中心反解补偿 pan
 let zoomAnchorPrev = 1;
+// 切文档时重置 zoom 不应再按旧 pan 反解补偿，临时跳过一帧
+let suppressZoomAnchor = false;
 watch(zoom, (z2) => {
   const z1 = zoomAnchorPrev;
   zoomAnchorPrev = z2;
   if (z1 === z2) return;
+  if (suppressZoomAnchor) {
+    suppressZoomAnchor = false;
+    return;
+  }
   const cont = canvasContainerRef.value;
   if (!cont) return;
   const w = cont.clientWidth;
@@ -4677,7 +4685,91 @@ const normalizeLoadedItem = (it: any): CanvasItem => {
   });
 };
 
+const resetDocumentState = () => {
+  abortSessions();
+  if (panRafId) {
+    cancelAnimationFrame(panRafId);
+    panRafId = 0;
+  }
+  if (customDragRafId) {
+    cancelAnimationFrame(customDragRafId);
+    customDragRafId = 0;
+  }
+  if (previewTransitionRafId) {
+    cancelAnimationFrame(previewTransitionRafId);
+    previewTransitionRafId = 0;
+    previewPositionedElement = null;
+  }
+  if (geometryRafId) {
+    cancelAnimationFrame(geometryRafId);
+    geometryRafId = 0;
+  }
+  cancelPreviewFrame();
+  if (virtualIdleId !== null && typeof window.cancelIdleCallback === 'function') {
+    window.cancelIdleCallback(virtualIdleId);
+  }
+  virtualIdleId = null;
+  if (virtualRafId) cancelAnimationFrame(virtualRafId);
+  virtualRafId = 0;
+  virtualPassActive = false;
+  virtualPassPending = false;
+  documentEpoch.value++;
+  virtualItems = [];
+  virtualCursor = 0;
+  state.items = [];
+  state.selectedIds = new Set();
+  Object.keys(zMap).forEach((id) => delete zMap[id]);
+  zCounter = 0;
+  componentRefs.value = {};
+  edgeMasksMap.value = {};
+  cornerHitsMap.value = {};
+  setPaperclipCandidates([]);
+  linkedPairs.value = new Set();
+  annotations.value = [];
+  selectedAnnotationId.value = null;
+  isAnnotationMode.value = false;
+  annotationTool.value = 'pen';
+  annotationColor.value = DEFAULT_ANNOTATION_COLOR;
+  annotationStrokeWidth.value = 2;
+  annotationSpeedEnabled.value = true;
+  isEditMode.value = true;
+  isResizing.value = false;
+  resizeSession = null;
+  dragJustFinished = false;
+  hoveredUuid.value = null;
+  popupBlockUuid.value = null;
+  popupActiveUuid.value = null;
+  popupTopOpen.value = false;
+  nearClipKey.value = null;
+  richTextDropTargetId.value = null;
+  setRichTextDrop(null);
+  isPanning.value = false;
+  panSession.active = false;
+  selectionState.active = false;
+  selectionState.extend = false;
+  selectionState.justFinishedSelection = false;
+  selectionBox.value = null;
+  pan.x = 0;
+  pan.y = 0;
+  origin.x = 0;
+  origin.y = 0;
+  if (zoom.value !== 1) {
+    suppressZoomAnchor = true;
+    zoom.value = 1;
+  }
+  virtualSnapshots.value = {};
+  virtualScrolls.clear();
+  resetCanvasScroll();
+  hideAddPreview();
+  invalidateCanvasScaleCache();
+  document.body.classList.remove('block-handle-dragging', 'canvas-panning');
+  document.documentElement.style.overflow = '';
+  document.body.style.overflow = '';
+  layoutVersion.value++;
+};
+
 const load = async (raw: string) => {
+  resetDocumentState();
   if (!raw) return;
   let parsed: any;
   try {

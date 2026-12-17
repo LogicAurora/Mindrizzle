@@ -1,14 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  inject,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-} from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   mdiCheckboxBlankOutline,
   mdiCheckboxMarked,
@@ -41,27 +32,21 @@ import {
   mdiCalendarRange,
 } from '@mdi/js';
 import { isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { open as openNativeDialog } from '@tauri-apps/plugin-dialog';
 import { info } from '@tauri-apps/plugin-log';
 import { useRoute } from 'vue-router';
 
 import ExportNoteDialog from '../Controls/ExportNoteDialog.vue';
-import NewFileDialog from '../Controls/NewFileDialog.vue';
 import NoteDetailDialog, { type NoteDetailTarget } from '../Controls/NoteDetailDialog.vue';
 import TagLibraryMenu from '../Controls/TagLibraryMenu.vue';
 import WorkspaceSwitcher from '../Controls/WorkspaceSwitcher.vue';
 import type { ExportFormat } from '../utils/noteExport/types';
-import {
-  loadEditorComponent,
-  preloadEditorBlocks,
-  storePendingEditorBody,
-  type EditorBodyResult,
-  type EditorNoteRef,
-} from '../utils/editorRoute';
+import { loadEditorComponent, type EditorNoteRef } from '../utils/editorRoute';
 import { OPEN_COMMAND_PALETTE_EVENT } from '../utils/commandPaletteShortcut';
 import { getErrorMessage } from '../utils/getErrorMessage';
-import { loadRecentNotes, recordRecentNote } from '../utils/homeActivity';
+import { loadRecentNotes } from '../utils/homeActivity';
+import { createBlankNoteLocation } from '../utils/blankNote';
+import { useOpenNote } from '../utils/useOpenNote';
 import {
   exportLocalNoteMdrf,
   fileOperations,
@@ -80,11 +65,6 @@ import {
   patchNoteSetMeta,
   type NoteSetEntry,
 } from '../utils/noteSetStore';
-import {
-  isDebugLoadingEnabled,
-  noteLoadControllerKey,
-  startEditorTransitionKey,
-} from '../utils/routeTransition';
 import {
   loadTagLibrary,
   rememberTags,
@@ -112,12 +92,12 @@ import { mdiCompassOutline } from '@mdi/js';
 import { getSetting, setSetting } from '../utils/settingsStore.ts';
 import { useDate, useDisplay } from 'vuetify';
 
-const startEditorTransition = inject(startEditorTransitionKey)!;
-const noteLoadController = inject(noteLoadControllerKey)!;
 const route = useRoute();
+const openNote = useOpenNote();
 let editorPreload: Promise<unknown> | undefined;
 
 const DEFAULT_SECTION_ID = 'default';
+const RECENT_SECTION_ID = 'recent';
 const EXTERNAL_SECTION_ID = 'external';
 const MDRF_EXTENSION_PATTERN = /\.mdrf$/i;
 const PATH_SEPARATORS = /[\\/]/;
@@ -125,7 +105,7 @@ const PATH_SEPARATORS = /[\\/]/;
 interface WorkspaceSection {
   id: string;
   name: string;
-  kind: 'workspace' | 'external';
+  kind: 'workspace' | 'external' | 'recent';
   dir?: string;
   isEditable?: boolean;
 }
@@ -140,50 +120,30 @@ const noteRefOf = (noteSet: NoteSetItem): EditorNoteRef => ({
   fileName: noteSet.fileName,
   dir: noteSet.dir,
   filePath: noteSet.filePath,
+  ...(noteSet.draft ? { draft: true } : {}),
 });
-
-async function prepareEditor(note: EditorNoteRef) {
-  noteLoadController.setName(note.fileName);
-  let unlisten: (() => void) | undefined;
-  if (isTauri()) {
-    unlisten = await listen<number>('file-load-progress', (event) => {
-      noteLoadController.setProgress(event.payload);
-    });
-  }
-  const bodyPromise: Promise<EditorBodyResult> = fileOperations
-    .getNoteBody(noteFileLocationOf(note), isDebugLoadingEnabled.value)
-    .then(
-      (body) => ({ content: body.content ?? '' }),
-      (error: unknown) => ({ error }),
-    );
-  storePendingEditorBody(note, bodyPromise);
-  try {
-    await Promise.all([preloadEditor(), bodyPromise, preloadEditorBlocks(bodyPromise)]);
-  } finally {
-    unlisten?.();
-  }
-}
 
 async function openEditor(noteSet: NoteSetItem) {
   if (noteSet.loading) return;
   noteSet.loading = true;
-  const note = noteRefOf(noteSet);
-  const query = {
-    ...(note.dir ? { dir: note.dir } : {}),
-    ...(note.filePath ? { path: note.filePath } : {}),
-  };
   try {
-    const didNavigate = await startEditorTransition(
-      { name: 'editor', params: { fileName: note.fileName }, query },
-      () => prepareEditor(note),
-    );
-    if (didNavigate) recordRecentNote(note);
+    await openNote(noteFileLocationOf(noteRefOf(noteSet)));
+  } catch (error) {
+    showHint(`打开失败：${getErrorMessage(error)}`);
   } finally {
     noteSet.loading = false;
   }
 }
 
-const isCreateDialogOpen = ref(false);
+async function createBlankNote() {
+  const dir = activeSection.value.kind === 'workspace' ? activeDir.value : undefined;
+  try {
+    const location = await createBlankNoteLocation(dir);
+    await openNote(location);
+  } catch (error) {
+    showHint(`新建失败：${getErrorMessage(error)}`);
+  }
+}
 
 // 桌面版的 .mdrf 已是真实文件，导出与上传都只对浏览器预览有意义
 const isWebEnv = !isTauri();
@@ -222,6 +182,7 @@ function openExport(noteSet: NoteSetItem, mode: ExportFormat) {
 // ---------- 工作区 / sections ----------
 const activeSectionId = ref(DEFAULT_SECTION_ID);
 const sections = computed<WorkspaceSection[]>(() => [
+  { id: RECENT_SECTION_ID, name: '最近', kind: 'recent' },
   { id: DEFAULT_SECTION_ID, name: '默认工作区', kind: 'workspace' },
   ...workspaceDirectories.value.map((item) => ({
     id: item.id,
@@ -232,11 +193,19 @@ const sections = computed<WorkspaceSection[]>(() => [
   })),
   { id: EXTERNAL_SECTION_ID, name: '最近打开的外部文件', kind: 'external' },
 ]);
+// 工作区切换器只接受 workspace / external，最近分组仅用于内部加载
+const workspaceSwitcherOptions = computed(() =>
+  sections.value.filter(
+    (section): section is WorkspaceSection & { kind: 'workspace' | 'external' } =>
+      section.kind !== 'recent',
+  ),
+);
 const activeSection = computed(
   () => sections.value.find((section) => section.id === activeSectionId.value) ?? sections.value[0],
 );
 const activeDir = computed(() => activeSection.value.dir);
 const isExternalSection = computed(() => activeSection.value.kind === 'external');
+const isRecentSection = computed(() => activeSection.value.kind === 'recent');
 
 const INITIAL_VISIBLE_COUNT = 12;
 const VISIBLE_BATCH_SIZE = 12;
@@ -627,6 +596,26 @@ async function loadExternalItems(): Promise<NoteSetItem[]> {
   return items;
 }
 
+async function loadRecentItems(): Promise<NoteSetItem[]> {
+  const recent = loadRecentNotes().filter((record) => !record.filePath);
+  const items = await Promise.all(
+    recent.map(async (record) => {
+      try {
+        const entry = await fetchNoteSetEntry(
+          record.fileName,
+          record.dir,
+          record.filePath,
+          record.draft,
+        );
+        return { ...entry, loading: false };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return items.filter((item): item is NoteSetItem => item !== null);
+}
+
 async function loadActiveSection() {
   const loadId = ++sectionLoadId;
   const section = activeSection.value;
@@ -636,10 +625,12 @@ async function loadActiveSection() {
     const items =
       section.kind === 'external'
         ? await loadExternalItems()
-        : (await loadNoteSetEntries(section.dir)).map((entry) => ({
-            ...entry,
-            loading: false,
-          }));
+        : section.kind === 'recent'
+          ? await loadRecentItems()
+          : (await loadNoteSetEntries(section.dir)).map((entry) => ({
+              ...entry,
+              loading: false,
+            }));
     if (loadId !== sectionLoadId) return;
     noteSets.value = items;
     loadRecentTimes();
@@ -1371,7 +1362,7 @@ function formatUpdatedAt(timestamp: number): string {
         <span data-tour="notes-workspace" class="d-inline-flex">
           <WorkspaceSwitcher
             :model-value="activeSectionId"
-            :options="sections"
+            :options="workspaceSwitcherOptions"
             :can-add-workspace="!isWebEnv"
             @update:model-value="selectSection"
             @add-workspace="pickWorkspaceDirectory"
@@ -1605,30 +1596,42 @@ function formatUpdatedAt(timestamp: number): string {
           </div>
           <v-empty-state
             v-else-if="noteSets.length === 0"
-            :icon="activeSection.kind === 'external' ? mdiFileDocumentOutline : mdiNoteOffOutline"
-            :title="activeSection.kind === 'external' ? '还没有打开过外部文件' : '还没有便签'"
+            :icon="
+              activeSection.kind === 'external' || isRecentSection
+                ? mdiFileDocumentOutline
+                : mdiNoteOffOutline
+            "
+            :title="
+              activeSection.kind === 'external'
+                ? '还没有打开过外部文件'
+                : isRecentSection
+                  ? '还没有最近打开'
+                  : '还没有便签'
+            "
             :text="
               activeSection.kind === 'external'
                 ? '打开一个 .mdrf 文件后，会出现在这里'
-                : '新建一份便签，开始记录你的想法'
+                : isRecentSection
+                  ? '打开过默认画布或工作区笔记后，会出现在这里'
+                  : '新建一份便签，开始记录你的想法'
             "
           >
             <template #actions>
               <v-btn
-                v-if="activeSection.kind !== 'external'"
-                :prepend-icon="mdiPlus"
-                color="primary"
-                @click="isCreateDialogOpen = true"
-              >
-                新建便签
-              </v-btn>
-              <v-btn
-                v-else
+                v-if="activeSection.kind === 'external'"
                 :prepend-icon="mdiFileDocumentOutline"
                 color="primary"
                 @click="isWebEnv ? triggerUpload() : openExternalFile()"
               >
                 打开文件
+              </v-btn>
+              <v-btn
+                v-else-if="!isRecentSection"
+                :prepend-icon="mdiPlus"
+                color="primary"
+                @click="createBlankNote"
+              >
+                新建便签
               </v-btn>
             </template>
           </v-empty-state>
@@ -1665,12 +1668,7 @@ function formatUpdatedAt(timestamp: number): string {
               @click="onCardClick(noteSet)"
               @pointerenter="setPreviewNote(noteSet)"
             >
-              <v-sheet
-                class="note-sets-card__top"
-                :rounded="isSelectMode ? 'lg' : 't-lg'"
-                color="surface-variant"
-                elevation="2"
-              >
+              <v-sheet class="note-sets-card__top" :rounded="isSelectMode ? 'lg' : 't-lg'">
                 <v-card-title class="note-sets-card__title d-flex align-center ga-2 px-4 pt-3 pb-0">
                   <v-icon
                     v-if="isSelectMode"
@@ -1693,11 +1691,13 @@ function formatUpdatedAt(timestamp: number): string {
                 <v-card-subtitle
                   class="note-sets-card__meta d-flex flex-wrap ga-x-2 ga-y-1 px-4 pt-0 pb-0"
                 >
-                  <span>编辑 {{ formatUpdatedAt(noteSet.updatedAt) }}</span>
+                  <span>编辑:[{{ formatUpdatedAt(noteSet.updatedAt) }}]</span>
                   <span v-if="lastOpenedAt(noteSet)">
-                    打开 {{ formatUpdatedAt(lastOpenedAt(noteSet)!) }}
+                    打开:[{{ formatUpdatedAt(lastOpenedAt(noteSet)!) }}]
                   </span>
-                  <span class="text-medium-emphasis">{{ noteSet.fileName }}.mdrf</span>
+                  <span
+                    >文件名:[{{ noteSet.draft ? '默认画布' : `${noteSet.fileName}.mdrf` }}]</span
+                  >
                 </v-card-subtitle>
                 <v-card-text class="note-sets-card__body px-4 pt-2 pb-7">
                   <div class="note-sets-card__desc">{{ noteSet.description || '暂无描述' }}</div>
@@ -1747,7 +1747,11 @@ function formatUpdatedAt(timestamp: number): string {
                   @click.stop="openEditor(noteSet)"
                 />
               </div>
-              <v-card-actions v-if="!isSelectMode" class="note-sets-card__actions" @click.stop>
+              <v-card-actions
+                v-if="!isSelectMode && !isRecentSection"
+                class="note-sets-card__actions"
+                @click.stop
+              >
                 <v-btn
                   size="small"
                   variant="text"
@@ -1868,7 +1872,7 @@ function formatUpdatedAt(timestamp: number): string {
           <template v-if="previewNote">
             <div class="note-sets-preview__title">{{ previewNote.name }}</div>
             <div class="text-caption text-medium-emphasis note-sets-preview__file">
-              {{ previewNote.fileName }}.mdrf
+              {{ previewNote.draft ? '默认画布' : `${previewNote.fileName}.mdrf` }}
             </div>
             <div class="d-flex flex-wrap ga-x-3 ga-y-1 text-caption mt-3">
               <span>编辑 {{ formatUpdatedAt(previewNote.updatedAt) }}</span>
@@ -1943,16 +1947,11 @@ function formatUpdatedAt(timestamp: number): string {
             data-tour="notes-fab"
           />
         </template>
-        <v-btn key="create" :icon="mdiPlus" @click="isCreateDialogOpen = true" />
+        <v-btn key="create" :icon="mdiPlus" @click="createBlankNote" />
         <v-btn v-if="isWebEnv" key="upload" :icon="mdiUpload" @click="triggerUpload" />
         <v-btn v-else key="open" :icon="mdiFileDocumentOutline" @click="openExternalFile" />
       </v-speed-dial>
     </div>
-    <NewFileDialog
-      :is-open="isCreateDialogOpen"
-      :dir="activeSection.kind === 'workspace' ? activeDir : undefined"
-      @update:close="isCreateDialogOpen = $event.status"
-    />
     <NoteDetailDialog
       :is-open="isDetailOpen"
       :note="detailTarget"
@@ -2105,6 +2104,12 @@ function formatUpdatedAt(timestamp: number): string {
   z-index: 1;
   display: flex;
   flex-direction: column;
+  /* 淡 primary 让上区从页面底纹里浮出来，与便签纸的主题柔光呼应 */
+  background: rgba(var(--v-theme-primary), 0.1);
+  /* 只保留下方投影：y 偏移不小于模糊半径，阴影全宽铺在正下方且不向上溢出 */
+  box-shadow: 0 6px 8px rgba(0, 0, 0, 0.08);
+  /* 底边一条 primary 描边，把上区与下方操作区明确分开 */
+  border-bottom: 1px solid rgba(var(--v-theme-primary), 0.35);
 }
 
 .note-sets-card__title {
@@ -2150,7 +2155,6 @@ function formatUpdatedAt(timestamp: number): string {
   min-height: 2.4em;
   font-size: 0.8125rem;
   line-height: 1.5;
-  color: rgba(var(--v-theme-on-surface), 0.72);
 }
 
 /* 标签与位置同行排布，宽度够时占满横向空间，窄屏自动换行 */

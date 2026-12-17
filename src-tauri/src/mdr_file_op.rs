@@ -22,7 +22,7 @@ use crate::mdr_file_tar::{
 };
 use crate::{mdr_file_dir, tauri_cmd};
 
-// 文件名校验规则须与前端 NewFileDialog 保持一致，集中为常量避免两处漂移
+// 文件名校验规则须与前端 fileOperations/noteFileName 保持一致，集中为常量避免两处漂移
 const MINDRIZZLE_FILE_FORBIDDEN_CHARS: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 const MINDRIZZLE_FILE_RESERVED_NAMES: [&str; 22] = [
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
@@ -77,7 +77,12 @@ pub(crate) enum NoteFileLocation {
         file_name: String,
         file_path: String,
     },
+    Draft,
 }
+
+// 默认草稿固定落在应用配置目录，不归任何工作区，也不出现在文件列表
+const DEFAULT_DRAFT_FILE_NAME: &str = "default.mdrf";
+const DEFAULT_DRAFT_TITLE: &str = "默认画布";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,6 +169,15 @@ pub(crate) struct CopyNoteRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct SaveNoteAsRequest {
+    location: NoteFileLocation,
+    workspace: WorkspaceLocation,
+    file_name: String,
+    meta: MindrizzleFileMeta,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct RenameNoteRequest {
     location: NoteFileLocation,
     new_file_name: String,
@@ -174,6 +188,7 @@ tauri_cmd! {
     pub fn get_mdr_file_meta(request: GetNoteMetaRequest) -> anyhow::Result<MindrizzleFileMetaView> {
         let location = resolve_note_archive(&request.location)
             .context("校验笔记文件位置")?;
+        ensure_note_archive_exists(&request.location, &location)?;
         let path = location.archive;
         if !path.is_file() {
             return Err(anyhow::anyhow!("文件不存在或者是个目录"));
@@ -191,6 +206,7 @@ tauri_cmd! {
         let _guard = lock_file_write();
         let location = resolve_note_archive(&request.location)
             .context("校验笔记文件位置")?;
+        ensure_note_archive_exists(&request.location, &location)?;
         require_archive_file(&location)?;
         let compressed = is_mdrf_compressed(&location.archive).context("检测笔记压缩格式")?;
         let (cache, _) = open_note_cache(&location.archive, compressed)?;
@@ -208,6 +224,7 @@ tauri_cmd! {
     pub fn commit_screenshot(request: CommitScreenshotRequest) -> anyhow::Result<CommitScreenshotOutcome> {
         let _guard = lock_file_write();
         let location = resolve_note_archive(&request.location).context("校验笔记文件位置")?;
+        ensure_note_archive_exists(&request.location, &location)?;
         require_archive_file(&location)?;
         if crate::open_note_registry::is_note_open(&location.archive) {
             return Ok(CommitScreenshotOutcome::BlockedByEditor);
@@ -252,6 +269,7 @@ tauri_cmd! {
         let _guard = lock_file_write();
         let location = resolve_note_archive(&request.location)
             .context("校验笔记文件位置")?;
+        ensure_note_archive_exists(&request.location, &location)?;
         require_archive_file(&location)?;
         let compressed = is_mdrf_compressed(&location.archive).context("检测笔记压缩格式")?;
         let (cache, _) = open_note_cache(&location.archive, compressed)?;
@@ -269,22 +287,12 @@ tauri_cmd! {
             workspace: request.workspace,
         })
             .context("校验笔记文件位置")?;
-        let cache = MindrizzleFileCache::new().context("创建笔记缓存")?;
-        let meta_xml = serialize_mdr_file_meta_xml(request.meta)
-            .context("编码笔记元信息")?;
-        let body_xml = serialize_mdr_file_body_xml(MindrizzleFileBody {
-            content: String::new(),
-        })
-        .context("编码初始笔记正文")?;
-        cache.write_file("meta.json", meta_xml.as_bytes()).context("写入笔记元信息缓存")?;
-        cache.write_file("body.json", body_xml.as_bytes()).context("写入初始笔记正文缓存")?;
-
         let file_path = location.archive;
         // 前端已拦截同名，后端仍须防覆盖既有笔记
         if file_path.exists() {
             return Err(anyhow::anyhow!("同名文件已存在"));
         }
-        pack_cache_atomic(&file_path, cache.path(), true).context("写入笔记文件")?;
+        write_fresh_archive(&file_path, request.meta).context("写入笔记文件")?;
         info!("创建笔记成功：{}", location.note_name);
         Ok(location.note_name)
     }
@@ -312,6 +320,9 @@ tauri_cmd! {
 
     pub fn delete_mdrf_file(request: DeleteNoteRequest) -> anyhow::Result<()> {
         let _guard = lock_file_write();
+        if matches!(request.location, NoteFileLocation::Draft) {
+            anyhow::bail!("默认画布不可删除，请使用清空默认画布");
+        }
         let location = resolve_note_archive(&request.location)
             .context("校验笔记文件位置")?;
         require_archive_file(&location)?;
@@ -327,6 +338,7 @@ tauri_cmd! {
         let _guard = lock_file_write();
         let source = resolve_note_archive(&request.location)
             .context("校验笔记文件位置")?;
+        ensure_note_archive_exists(&request.location, &source)?;
         require_archive_file(&source)?;
         let (target, note_name) = sibling_archive(&source, &request.new_file_name)?;
         if target.exists() {
@@ -335,6 +347,38 @@ tauri_cmd! {
         fs::copy(&source.archive, &target).context("复制笔记文件")?;
         info!("复制笔记成功：{} -> {}", source.note_name, note_name);
         Ok(note_name)
+    }
+
+    pub fn save_mdr_file_as(request: SaveNoteAsRequest) -> anyhow::Result<String> {
+        let _guard = lock_file_write();
+        let source = resolve_note_archive(&request.location)
+            .context("校验笔记文件位置")?;
+        ensure_note_archive_exists(&request.location, &source)?;
+        require_archive_file(&source)?;
+        let target_dir = resolve_workspace_location(&request.workspace)?;
+        let note_name = resolve_mdrf_file_name(&request.file_name)?;
+        let target = target_dir.join(format!("{note_name}.mdrf"));
+        if target == source.archive {
+            rewrite_note_meta(&target, request.meta).context("同步笔记元信息")?;
+            return Ok(note_name);
+        }
+        if target.exists() {
+            return Err(anyhow::anyhow!("同名文件已存在"));
+        }
+        fs::copy(&source.archive, &target).context("另存笔记文件")?;
+        rewrite_note_meta(&target, request.meta).context("写入另存笔记元信息")?;
+        info!("另存笔记成功：{} -> {}", source.note_name, target.display());
+        Ok(note_name)
+    }
+
+    pub fn reset_default_draft() -> anyhow::Result<()> {
+        let _guard = lock_file_write();
+        let source = NoteFileLocation::Draft;
+        let location = resolve_note_archive(&source).context("校验笔记文件位置")?;
+        write_fresh_archive(&location.archive, default_draft_meta()).context("清空默认画布")?;
+        invalidate_named(&cache_key_of(&location.archive));
+        info!("默认画布已清空");
+        Ok(())
     }
 
     pub fn rename_mdrf_file(request: RenameNoteRequest) -> anyhow::Result<String> {
@@ -396,6 +440,7 @@ fn read_mdr_file_body(
     let _guard = lock_file_write();
     emit_file_load_progress(window, PROGRESS_VALIDATE, is_debug_progress);
     let location = resolve_note_archive(note_location).context("校验笔记文件位置")?;
+    ensure_note_archive_exists(note_location, &location)?;
     let path = location.archive;
     if !path.is_file() {
         return Err(anyhow::anyhow!("文件不存在或者是个目录"));
@@ -470,7 +515,54 @@ pub(crate) fn resolve_note_archive(
             })
         }
         NoteFileLocation::ExternalFile { file_path, .. } => resolve_external_archive(file_path),
+        NoteFileLocation::Draft => {
+            let directory =
+                crate::settings_store::config_dir().map_err(|error| anyhow::anyhow!(error))?;
+            Ok(NoteArchiveLocation {
+                archive: directory.join(DEFAULT_DRAFT_FILE_NAME),
+                note_name: String::from("default"),
+            })
+        }
     }
+}
+
+fn default_draft_meta() -> MindrizzleFileMeta {
+    MindrizzleFileMeta {
+        title: String::from(DEFAULT_DRAFT_TITLE),
+        description: String::new(),
+        tag: Vec::new(),
+    }
+}
+
+fn write_fresh_archive(archive: &Path, meta: MindrizzleFileMeta) -> anyhow::Result<()> {
+    if let Some(parent) = archive.parent() {
+        fs::create_dir_all(parent).context("创建笔记目录")?;
+    }
+    let cache = MindrizzleFileCache::new().context("创建笔记缓存")?;
+    let meta_xml = serialize_mdr_file_meta_xml(meta).context("编码笔记元信息")?;
+    let body_xml = serialize_mdr_file_body_xml(MindrizzleFileBody {
+        content: String::new(),
+    })
+    .context("编码初始笔记正文")?;
+    cache
+        .write_file("meta.json", meta_xml.as_bytes())
+        .context("写入笔记元信息缓存")?;
+    cache
+        .write_file("body.json", body_xml.as_bytes())
+        .context("写入初始笔记正文缓存")?;
+    pack_cache_atomic(archive, cache.path(), true).context("写入笔记文件")
+}
+
+pub(crate) fn ensure_note_archive_exists(
+    note_location: &NoteFileLocation,
+    location: &NoteArchiveLocation,
+) -> anyhow::Result<()> {
+    if !matches!(note_location, NoteFileLocation::Draft) || location.archive.is_file() {
+        return Ok(());
+    }
+    write_fresh_archive(&location.archive, default_draft_meta())?;
+    info!("初始化默认画布：{}", location.archive.display());
+    Ok(())
 }
 
 // 外部路径来自文件对话框，仍须挡掉相对路径、目录与非 .mdrf 文件，避免命令被当成任意文件读写

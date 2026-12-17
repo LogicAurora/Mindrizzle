@@ -70,7 +70,7 @@ export function loadFileActivity(): FileActivityEvent[] {
 }
 
 function recentNoteKey(note: NoteFileContext): string {
-  return `${note.filePath ?? ''}\u0000${note.dir ?? ''}\u0000${note.fileName}`;
+  return `${note.draft ? 'draft' : ''}\u0000${note.filePath ?? ''}\u0000${note.dir ?? ''}\u0000${note.fileName}`;
 }
 
 export function recordRecentNote(note: NoteFileContext): void {

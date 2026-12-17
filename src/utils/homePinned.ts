@@ -8,11 +8,12 @@ export interface PinnedNoteRef {
   fileName: string;
   dir?: string;
   filePath?: string;
+  draft?: boolean;
 }
 
-// 与 NoteSets.vue 的 noteSetKeyOf 保持一致：dir|filePath|fileName
+// 与 NoteSets.vue 的 noteSetKeyOf 保持一致：dir|filePath|fileName（草稿追加 |draft）
 export const pinKeyOf = (note: PinnedNoteRef): string =>
-  `${note.dir ?? ''}|${note.filePath ?? ''}|${note.fileName}`;
+  `${note.dir ?? ''}|${note.filePath ?? ''}|${note.fileName}${note.draft ? '|draft' : ''}`;
 
 export const pinnedKeys = ref<string[]>([]);
 

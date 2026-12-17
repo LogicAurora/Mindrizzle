@@ -11,7 +11,9 @@ export type NoteLocation = NoteFileLocation;
 const noteSourceOf = (fileName: string, location?: NoteLocation) => {
   const source = location ?? noteFileLocationOf(getCurrentNote());
   return {
-    location: source.kind === 'workspace' ? { ...source, fileName } : source,
+    // 另存为后配置里的旧 URL 仍带原笔记名，优先以当前笔记位置为准
+    location:
+      source.kind === 'workspace' ? { ...source, fileName: source.fileName || fileName } : source,
   };
 };
 

@@ -27,6 +27,8 @@ const COMPONENT_UUID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const COMPONENT_PATH_MAX_LEN = 512;
 const COMPONENT_PATH_FORBIDDEN_CHARS = /[\\:*?"<>|\u0000-\u001f]/;
 const FILE_NAME_FORBIDDEN_CHARS = /[\\/:*?"<>|]/;
+const DRAFT_NOTE_KEY = '__default_draft__';
+const DRAFT_TITLE = '默认画布';
 // 与后端 resolve_mdrf_file_name 对齐：首字符不得空格，尾字符不得空格或点
 const FILE_NAME_EDGE_CHARS = /^ |[ .]$/;
 const FILE_NAME_RESERVED = [
@@ -185,6 +187,30 @@ const requireNote = async (fileName: string): Promise<{ resolved: string; note: 
   return { resolved, note };
 };
 
+const fileKeyOf = (location: { kind: string; fileName?: string }): string =>
+  location.kind === 'draft' ? DRAFT_NOTE_KEY : (location.fileName ?? '');
+
+const emptyDraftRecord = (): NoteRecord => ({
+  meta: { title: DRAFT_TITLE, description: '', tag: [] },
+  content: '',
+  updatedAt: Date.now(),
+});
+
+const ensureDraftRecord = async (): Promise<NoteRecord> => {
+  const existing = await readNote(DRAFT_NOTE_KEY);
+  if (existing) return existing;
+  const record = emptyDraftRecord();
+  await writeNote(DRAFT_NOTE_KEY, record);
+  return record;
+};
+
+const readLocationNote = async (location: { kind: string; fileName?: string }) => {
+  const key = fileKeyOf(location);
+  if (location.kind === 'draft') return ensureDraftRecord();
+  const { note } = await requireNote(key);
+  return note;
+};
+
 const fetchFileList = (): Promise<string[]> => readFileIndex();
 
 // 后端只比对磁盘占用，故此处同样只看索引里是否已存在
@@ -267,7 +293,7 @@ interface ComponentScope {
 }
 
 const resolveComponentScope = (request: ComponentDataScope): ComponentScope => {
-  const fileName = resolveFileName(request.location.fileName);
+  const fileName = resolveFileName(fileKeyOf(request.location));
   const uuid = request.uuid;
   if (!COMPONENT_UUID_PATTERN.test(uuid)) throw new Error('组件 UUID 非法');
   return { key: `${COMPONENT_DATA_KEY_PREFIX}${fileName}:${uuid}`, uuid };
@@ -453,10 +479,21 @@ const deleteLocalNoteFile = async (fileName: string): Promise<void> => {
 export const browserFileOperations: FileOperations = {
   fetchFileNames: () => fetchFileList(),
   isFileNameAvailable: (fileName) => isFileNameValid(fileName),
-  getNoteMeta: ({ fileName }) => getFileMeta(fileName),
-  getNoteBody: ({ fileName }) => getFileBody(fileName),
-  setNoteBody: ({ fileName }, content) => setFileBody(fileName, content),
-  setNoteMeta: ({ fileName }, meta) => setFileMeta(fileName, meta),
+  getNoteMeta: async (location) => {
+    const note = await readLocationNote(location);
+    return { ...note.meta, updatedAt: note.updatedAt ?? 0 };
+  },
+  getNoteBody: async (location) => ({ content: (await readLocationNote(location)).content }),
+  setNoteBody: async (location, content) => {
+    const key = fileKeyOf(location);
+    const note = await readLocationNote(location);
+    await writeNote(key, { ...note, content, updatedAt: Date.now() });
+  },
+  setNoteMeta: async (location, meta) => {
+    const key = fileKeyOf(location);
+    const note = await readLocationNote(location);
+    await writeNote(key, { ...note, meta, updatedAt: Date.now() });
+  },
   createNote: ({ fileName, meta }) => createFile(meta, fileName),
   moveNote: async () => {
     throw new Error('网页端只有默认工作区，无法跨工作区移动');
@@ -464,14 +501,41 @@ export const browserFileOperations: FileOperations = {
   moveExternalNote: async () => {
     throw new Error('网页端不支持移动本地文件');
   },
-  deleteNote: ({ fileName }) => deleteLocalNoteFile(fileName),
+  deleteNote: (location) => {
+    if (location.kind === 'draft') return Promise.reject(new Error('默认画布不可删除'));
+    return deleteLocalNoteFile(location.fileName);
+  },
   copyNote: async ({ location, newFileName }) => {
     const target = resolveFileName(newFileName);
-    await transferNote(resolveFileName(location.fileName), target, false);
+    await transferNote(resolveFileName(fileKeyOf(location)), target, false);
     return target;
   },
+  saveNoteAs: async ({ location, fileName, meta }) => {
+    const sourceKey = fileKeyOf(location);
+    if (location.kind === 'draft') await ensureDraftRecord();
+    const target = resolveFileName(fileName);
+    if (await readNote(target)) throw new Error('同名文件已存在');
+    const { note } = await requireNote(sourceKey);
+    const componentData = await readComponentData(sourceKey);
+    await runWrite((store) => {
+      store.put({ ...note, meta, updatedAt: Date.now() }, noteKeyOf(target));
+      Object.entries(componentData).forEach(([uuid, files]) =>
+        store.put(files, `${componentKeyPrefixOf(target)}${uuid}`),
+      );
+    });
+    const fileNames = await readFileIndex();
+    if (!fileNames.includes(target)) await writeFileIndex([...fileNames, target]);
+    return target;
+  },
+  resetDefaultDraft: async () => {
+    const staleKeys = await staleComponentKeysOf(DRAFT_NOTE_KEY);
+    await runWrite((store) => {
+      store.put(emptyDraftRecord(), noteKeyOf(DRAFT_NOTE_KEY));
+      staleKeys.forEach((key) => store.delete(key));
+    });
+  },
   renameNote: async ({ location, newFileName, meta }: RenameNoteRequest) => {
-    const source = resolveFileName(location.fileName);
+    const source = resolveFileName(fileKeyOf(location));
     const target = resolveFileName(newFileName);
     if (target === source) return target;
     await transferNote(source, target, true);

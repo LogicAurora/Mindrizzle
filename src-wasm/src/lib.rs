@@ -45,7 +45,7 @@ fn collect_pairs(edges: &mut [Edge], tolerance: f64, pairs: &mut HashSet<(u32, u
 
 #[wasm_bindgen]
 pub fn adjacent_pairs(rectangles: Float64Array, tolerance: f64) -> Result<Uint32Array, JsValue> {
-    if rectangles.length() % 4 != 0 {
+    if !rectangles.length().is_multiple_of(4) {
         return Err(JsValue::from_str("矩形数据长度必须是 4 的倍数"));
     }
     if !tolerance.is_finite() || tolerance < 0.0 {
@@ -54,7 +54,9 @@ pub fn adjacent_pairs(rectangles: Float64Array, tolerance: f64) -> Result<Uint32
     let mut values = vec![0.0; rectangles.length() as usize];
     rectangles.copy_to(&mut values);
     if values
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .any(|rect| rect.iter().any(|value| !value.is_finite()) || rect[2] < 0.0 || rect[3] < 0.0)
     {
         return Err(JsValue::from_str("矩形坐标必须有限且尺寸非负"));
@@ -75,7 +77,10 @@ pub fn adjacent_pairs(rectangles: Float64Array, tolerance: f64) -> Result<Uint32
 }
 
 #[wasm_bindgen]
-pub fn smooth_pressure_stroke(points: Float64Array, smoothing: f64) -> Result<Float64Array, JsValue> {
+pub fn smooth_pressure_stroke(
+    points: Float64Array,
+    smoothing: f64,
+) -> Result<Float64Array, JsValue> {
     if points.length() % 3 != 0 {
         return Err(JsValue::from_str("笔迹数据长度必须是 3 的倍数"));
     }
@@ -84,7 +89,10 @@ pub fn smooth_pressure_stroke(points: Float64Array, smoothing: f64) -> Result<Fl
     }
     let mut values = vec![0.0; points.length() as usize];
     points.copy_to(&mut values);
-    if values.chunks_exact(3).any(|point| point.iter().take(3).any(|value| !value.is_finite())) {
+    if values
+        .chunks_exact(3)
+        .any(|point| point.iter().take(3).any(|value| !value.is_finite()))
+    {
         return Err(JsValue::from_str("笔迹坐标必须有限"));
     }
     let mut smoothed = values.clone();
@@ -94,9 +102,8 @@ pub fn smooth_pressure_stroke(points: Float64Array, smoothing: f64) -> Result<Fl
             let current = index * 3;
             let next = index * 3 + 3;
             for offset in 0..3 {
-                smoothed[current + offset] =
-                    smoothed[current + offset] * (1.0 - smoothing)
-                        + (smoothed[previous + offset] + smoothed[next + offset]) * smoothing * 0.5;
+                smoothed[current + offset] = smoothed[current + offset] * (1.0 - smoothing)
+                    + (smoothed[previous + offset] + smoothed[next + offset]) * smoothing * 0.5;
             }
         }
     }
@@ -120,9 +127,17 @@ pub fn transform_annotation_points(
     let mut values = vec![0.0; points.length() as usize];
     points.copy_to(&mut values);
     if values.iter().any(|value| !value.is_finite())
-        || [origin_x, origin_y, scale_x, scale_y, rotation, translate_x, translate_y]
-            .iter()
-            .any(|value| !value.is_finite())
+        || [
+            origin_x,
+            origin_y,
+            scale_x,
+            scale_y,
+            rotation,
+            translate_x,
+            translate_y,
+        ]
+        .iter()
+        .any(|value| !value.is_finite())
     {
         return Err(JsValue::from_str("变换参数必须有限"));
     }

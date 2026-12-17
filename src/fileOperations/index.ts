@@ -13,6 +13,7 @@ import type {
   MoveNoteRequest,
   NoteFileLocation,
   RenameNoteRequest,
+  SaveNoteAsRequest,
 } from './types';
 import { rememberTags } from '../utils/tagStore';
 import { recordFileActivity } from '../utils/homeActivity';
@@ -41,12 +42,12 @@ export const fileOperations: FileOperations = {
       () => invoke('get_mdr_file_body', { request: { location, debugProgress } }),
       () => browserFileOperations.getNoteBody(location, debugProgress),
     ),
-  setNoteBody: async (location, content) => {
+  setNoteBody: async (location, content, options) => {
     await route(
       () => invoke('set_mdr_file_body', { request: { location, content } }),
-      () => browserFileOperations.setNoteBody(location, content),
+      () => browserFileOperations.setNoteBody(location, content, options),
     );
-    recordFileActivity('modified');
+    if (options?.recordActivity !== false) recordFileActivity('modified');
   },
   setNoteMeta: async (location, meta) => {
     await route(
@@ -90,6 +91,19 @@ export const fileOperations: FileOperations = {
       recordFileActivity('created');
       return fileName;
     }),
+  saveNoteAs: (request: SaveNoteAsRequest) =>
+    route(
+      () => invoke<string>('save_mdr_file_as', { request }),
+      () => browserFileOperations.saveNoteAs(request),
+    ).then((fileName) => {
+      recordFileActivity('created');
+      return fileName;
+    }),
+  resetDefaultDraft: () =>
+    route(
+      () => invoke<void>('reset_default_draft'),
+      () => browserFileOperations.resetDefaultDraft(),
+    ),
   renameNote: async (request: RenameNoteRequest) => {
     const fileName = await route(
       () => invoke<string>('rename_mdrf_file', { request }),
@@ -145,7 +159,12 @@ export {
   NOTE_FILE_NAME_RULE_HINT,
 } from './noteFileName';
 
-export { noteFileContextOf, noteFileLocationOf, workspaceLocationOf } from './types';
+export {
+  DEFAULT_DRAFT_FILE_NAME,
+  noteFileContextOf,
+  noteFileLocationOf,
+  workspaceLocationOf,
+} from './types';
 
 export type {
   ComponentDataExportRequest,
@@ -161,5 +180,7 @@ export type {
   NoteMeta,
   NoteMetaView,
   RenameNoteRequest,
+  SaveNoteAsRequest,
+  SetNoteBodyOptions,
   WorkspaceLocation,
 } from './types';

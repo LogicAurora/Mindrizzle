@@ -17,10 +17,11 @@ export interface EditorNoteRef {
   fileName: string;
   dir?: string;
   filePath?: string;
+  draft?: boolean;
 }
 
 const noteKeyOf = (note: EditorNoteRef): string =>
-  `${note.filePath ?? ''}\u0000${note.dir ?? ''}\u0000${note.fileName}`;
+  `${note.draft ? 'draft' : ''}\u0000${note.filePath ?? ''}\u0000${note.dir ?? ''}\u0000${note.fileName}`;
 
 let pendingEditorBody: {
   key: string;

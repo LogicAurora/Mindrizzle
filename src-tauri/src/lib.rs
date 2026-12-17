@@ -340,6 +340,8 @@ pub fn run() {
             mdr_file_op::move_mdr_file,
             mdr_file_op::delete_mdrf_file,
             mdr_file_op::copy_mdrf_file,
+            mdr_file_op::save_mdr_file_as,
+            mdr_file_op::reset_default_draft,
             mdr_file_op::rename_mdrf_file,
             mdr_component_data::list_component_data_files,
             mdr_component_data::read_component_data_file,

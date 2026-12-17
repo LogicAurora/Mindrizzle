@@ -10,6 +10,7 @@ export interface NoteDetailTarget {
   fileName: string;
   dir?: string;
   filePath?: string;
+  draft?: boolean;
   name: string;
   description: string;
   tag: string[];

@@ -2,8 +2,7 @@ import { createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import App from './App.vue';
 import vuetify from './Vuetify.ts';
-import NoteSet from './Views/NoteSets.vue';
-import Home from './Views/Home.vue';
+import Startup from './Views/Startup.vue';
 import { routeTransition } from './utils/routeTransition.ts';
 import { loadEditorComponent } from './utils/editorRoute';
 import { isDeveloperMode, loadDeveloperMode } from './utils/developerMode';
@@ -12,8 +11,27 @@ import 'unfonts.css';
 import './styles/overrides.css';
 
 const routes = [
-  { path: '/', component: Home, meta: { level: 1, title: '首页' } },
-  { path: '/set', component: NoteSet, meta: { level: 1, title: '便签集' } },
+  { path: '/', component: Startup, meta: { level: 0, title: '默认画布' } },
+  {
+    path: '/home',
+    component: () => import('./Views/Home.vue'),
+    meta: { level: 1, title: '首页' },
+  },
+  {
+    path: '/set',
+    component: () => import('./Views/NoteSets.vue'),
+    meta: { level: 1, title: '便签集' },
+  },
+  {
+    path: '/workspaces',
+    component: () => import('./Views/Workspaces.vue'),
+    meta: { level: 1, title: '工作区' },
+  },
+  {
+    path: '/stats',
+    component: () => import('./Views/Stats.vue'),
+    meta: { level: 2, title: '统计' },
+  },
   {
     path: '/board',
     component: () => import('./Views/NoteBoard.vue'),

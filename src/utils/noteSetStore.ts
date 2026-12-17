@@ -15,6 +15,7 @@ export interface NoteSetEntry {
   updatedAt: number;
   dir?: string;
   filePath?: string;
+  draft?: boolean;
 }
 
 export interface NoteSetLoadResult {
@@ -38,14 +39,16 @@ export async function fetchNoteSetEntry(
   fileName: string,
   dir?: string,
   filePath?: string,
+  draft?: boolean,
 ): Promise<NoteSetEntry> {
   const meta = await fileOperations.getNoteMeta({
-    ...noteFileLocationOf({ fileName, dir, filePath }),
+    ...noteFileLocationOf({ fileName, dir, filePath, draft }),
   });
   return {
     fileName,
     dir,
     filePath,
+    ...(draft ? { draft: true } : {}),
     name: meta.title,
     description: meta.description,
     tag: meta.tag,

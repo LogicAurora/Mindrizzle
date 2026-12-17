@@ -29,41 +29,49 @@ async function rememberOpenedFile(path: string, fileName: string) {
   }
 }
 
-export function watchOsOpenFile(openNote: (note: NoteFileLocation) => Promise<void>): () => void {
+let lastHandledId = 0;
+
+type OpenNoteHandler = (note: NoteFileLocation) => Promise<unknown>;
+
+async function openRequest(openNote: OpenNoteHandler, request: OpenFileRequest): Promise<boolean> {
+  if (request.id <= lastHandledId) return false;
+  lastHandledId = request.id;
+  const fileName = fileNameOfPath(request.path);
+  if (!MDRF_EXTENSION.test(request.path) || !fileName) return false;
+  try {
+    await openNote({ kind: 'externalFile', fileName, filePath: request.path });
+  } catch (error) {
+    await logError(`打开关联笔记失败：${getErrorMessage(error)}`);
+    return false;
+  }
+  await rememberOpenedFile(request.path, fileName);
+  return true;
+}
+
+// 启动页要在默认画布前优先响应关联文件，所以取出待处理请求交给调用方决定
+export async function openPendingOsFile(openNote: OpenNoteHandler): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    const pending = await invoke<OpenFileRequest | null>(PENDING_OPEN_COMMAND);
+    if (!pending) return false;
+    return await openRequest(openNote, pending);
+  } catch (error) {
+    await logError(`读取启动关联文件失败：${getErrorMessage(error)}`);
+    return false;
+  }
+}
+
+export function watchOsOpenFile(openNote: OpenNoteHandler): () => void {
   if (!isTauri()) return () => undefined;
 
   let isStopped = false;
   let unlisten: (() => void) | undefined;
-  let lastHandledId = 0;
-
-  const openRequest = async (request: OpenFileRequest) => {
-    if (request.id <= lastHandledId) return;
-    lastHandledId = request.id;
-    const fileName = fileNameOfPath(request.path);
-    if (!MDRF_EXTENSION.test(request.path) || !fileName) return;
-    try {
-      await openNote({ kind: 'externalFile', fileName, filePath: request.path });
-    } catch (error) {
-      await logError(`打开关联笔记失败：${getErrorMessage(error)}`);
-      return;
-    }
-    await rememberOpenedFile(request.path, fileName);
-  };
 
   void (async () => {
     unlisten = await listen<OpenFileRequest>(OPEN_FILE_EVENT, (event) => {
-      void openRequest(event.payload);
+      void openRequest(openNote, event.payload);
     });
-    if (isStopped) {
-      unlisten();
-      return;
-    }
-    try {
-      const pending = await invoke<OpenFileRequest | null>(PENDING_OPEN_COMMAND);
-      if (pending) await openRequest(pending);
-    } catch (error) {
-      await logError(`读取启动关联文件失败：${getErrorMessage(error)}`);
-    }
+    if (isStopped) unlisten();
   })();
 
   return () => {

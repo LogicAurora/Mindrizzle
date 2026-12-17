@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-15 -->
+<!-- 最后验证: 2026-12-16 -->
 
 # 08 序列化与加载
 
@@ -18,8 +18,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["load(raw)"] --> B["JSON.parse"]
-  B --> C{"格式？"}
+  A["load(raw)"] --> R["resetDocumentState：中止会话、清选择/浮层/批注/链接/z/虚拟任务，重置 pan/zoom，documentEpoch++"]
+  R --> B{"raw 为空或 JSON 损坏？"}
+  B -->|是| Z["保留重置后的空画布"]
+  B -->|否| C{"格式？"}
   C -->|数组| D["state.items = map(normalizeLoadedItem)"]
   C -->|含 items| E["读取 origin + items"]
   E --> F["map(normalizeLoadedItem)"]
@@ -34,6 +36,9 @@ flowchart TD
   M --> N["loadConfig 各组件"]
   N --> O["recomputeMasks"]
 ```
+
+- `documentEpoch` 参与块 key：复制出的笔记与原笔记 uuid 可能相同，切文档时仍能强制卸载重建块实例。
+- 标签切换在同一 `Editor` / `MdrCanvas` 实例内完成：旧标签用 `MdrCanvas.save()` 写入内存快照（含未保存改动），目标标签优先用快照经 `MdrCanvas.load()` 恢复；不触发路由过渡、不弹保存确认，也不强制落盘。
 
 ## 图 8.8 打开前的块预加载
 
@@ -52,23 +57,35 @@ flowchart TD
 - 非 raw 块在 `canvasComponents.ts` 注册时用记忆化 loader（同一 loading Promise 共享预加载与 `defineAsyncComponent`），避免挂载时二次 import。
 - 预加载只是提速：`preloadEditorBlocks` 内部吞掉失败，不阻断打开；`Editor.vue` 直接进入（无 pending body）时也会并行调用 `preloadNoteBlocks`。
 
-## 图 8.6 编辑器路由离开保护
+## 图 8.6 自动保存与离开保护
 
 ```mermaid
 flowchart TD
-  A["load 完成"] --> B["MdrCanvas.save 建立已保存快照"]
-  C["离开编辑页或切换笔记"] --> D{"当前序列化内容与快照不同？"}
-  D -->|否| E["允许导航"]
-  D -->|是| F["询问：保存并离开 / 不保存 / 继续编辑"]
-  F -->|保存并离开| G["setNoteBody"]
-  G -->|成功| H["更新快照并允许导航"]
-  G -->|失败| I["显示错误并留在编辑页"]
-  F -->|不保存| E
-  F -->|继续编辑| J["router.push 返回导航失败"]
-  J --> K["释放编辑器过渡锁并取消过渡帘"]
+  A["load 完成"] --> B["MdrCanvas.save 建立已保存快照，isLoaded = true"]
+  C["输入 / 指针 / 组合输入事件"] --> D["1.2s 防抖触发"]
+  D --> E{"序列化内容与快照不同？"}
+  E -->|否| F["保持已保存"]
+  E -->|是| G["setNoteBody(recordActivity: false)"]
+  G -->|成功| H["更新快照，工具栏显示 已保存"]
+  G -->|失败| I["状态显示 保存失败，保留快照"]
+  J["离开编辑页 / 关闭当前标签 / 关闭窗口"] --> K["cancelAutoSave + flushActiveEditor / 路由守卫"]
+  K --> L{"仍有未保存改动？"}
+  L -->|否| M["允许导航或退出"]
+  L -->|是| N["立即 persistContent"]
+  N -->|成功| M
+  N -->|失败| O["弹窗：继续编辑 / 不保存 / 重试保存并离开"]
 ```
 
-编辑器对比 `MdrCanvas.save()` 的序列化结果，而非单独监听交互事件，因此块布局、内容、连接和批注均纳入未保存判断。保存失败不放行导航。路由守卫取消导航时，编辑器过渡流程必须识别 `router.push` 返回的导航失败并结束，不能继续等待新编辑页的加载完成信号。
+- 标签切换改为在同一编辑器实例内保存/加载内存快照，未保存改动随标签保留，不经过离开守卫；关闭任意未保存标签页、离开编辑页或退出应用才触发保存确认。选择「不保存」离开时会把该标签快照退回上次落盘内容，避免再次打开时复原已放弃的改动。
+- 标签页控件通过 `unsavedTabKeys` 展示未保存圆点：当前标签在编辑事件、失焦、自动保存比对后同步，非当前标签由切走时快照的 `body !== savedBody` 决定；关闭非当前未保存标签会直接保存其快照正文，无需切回该标签。
+
+- 自动保存只比对 `MdrCanvas.save()` 的序列化结果，纯浏览、平移不会写盘；1.2s 防抖仅在交互事件后触发一次比对。
+- 默认画布始终自动保存；工作区/外部文件默认关闭自动保存，需在设置「界面 → 笔记自动保存」开启（设置键 `editor:auto-save`，默认关）。关闭时工具栏显示「未保存」，离开编辑页会弹「保存并离开 / 不保存 / 继续编辑」确认框。
+- 自动保存传 `recordActivity: false`，避免每次防抖写盘污染热力图与连续创作统计；手动保存仍记录活动。
+- 离开编辑页路由守卫与关闭当前标签在自动保存开启时先尝试立即刷盘，失败才弹确认框；窗口 blur、`visibilitychange=hidden` 仅在允许自动保存时写盘。`editorFlush.ts` 把当前编辑器刷盘句柄暴露给 `App.vue`：退出应用时自动保存开启则静默刷盘，关闭时若未保存则弹「保存并离开 / 不保存 / 继续编辑」，取消会中止退出；浏览器 `beforeunload` 对关闭自动保存的未保存改动触发原生确认。
+- 路由守卫取消导航时，编辑器过渡流程必须识别 `router.push` 返回的导航失败并结束，不能继续等待新编辑页的加载完成信号。
+- 多标签页由 `editorTabs.ts` 维护同会话打开列表与正文快照（`body` 当前内存内容 + `savedBody` 最近落盘内容）；标签切换在同一 `Editor` 实例内串行执行：取消自动保存 → 等 `saveChain` → 保存当前 `MdrCanvas.save()` 快照 → 更新笔记上下文 → `MdrCanvas.load()` 目标快照或磁盘正文，随后 `router.replace` 同步当前路由。路由监听负责处理外部 `useOpenNote` 的编辑页内打开，并在切换完成后结束过渡帘；`App.vue` 的编辑页 key 固定为 `editor`，路由变更不再重建编辑页。
+- 关闭任意未保存标签都会弹「继续编辑 / 不保存 / 保存并关闭」确认；关闭当前标签切到相邻标签或 `/home`，关闭最后一个标签时跳过路由离开守卫避免重复确认；关闭非当前标签在未保存时保存其快照正文后移除。进入/离开编辑页仍由 `App.vue` 的 `<Transition mode="out-in">` 处理，避免 `.canvas-container` 内 Teleport 浮层挂到旧容器后在卸载时消失。
 
 ## 图 8.3 normalizeLoadedItem 数据分支
 
@@ -123,6 +140,10 @@ flowchart TD
 - 默认工作区：只传 `fileName`，后端拼到用户文档目录 `Mindrizzle/`。
 - 自定义工作区：额外传 `dir`（绝对目录），归档为 `dir/<fileName>.mdrf`。
 - 外部文件：传 `filePath`（绝对路径），后端直接读写该归档，保存写回原文件。
+- 默认草稿：`NoteFileLocation` 新增 `draft`，后端固定指向应用配置目录的 `default.mdrf`（与 `settings.json` 同目录），不在任何工作区列表中；首次读取或写入时自动初始化空归档，不进入工作区文件扫描。
+- 启动路由 `/` 由 `Startup.vue` 占据：先消费系统关联文件待处理请求，没有再通过 `useOpenNote({ kind: 'draft' })` 打开默认画布；首页在 `/home` 作为导航与回退页。
+- 另存为通过 `save_mdr_file_as` 把当前归档复制到目标工作区并重写元信息，默认草稿保留；成功后路由替换到新文件并重命名当前标签。
+- 概览、最近打开、统计与工作区分别由 `/home`、`/set?workspace=recent`、`/stats`、`/workspaces` 承担；`fetch_file_list` 逻辑不变。
 - 文件 IPC 统一收 `request` 结构体；`WorkspaceLocation` 用 `default` / `custom { dir }` 区分工作区，`NoteFileLocation` 用 `workspace { fileName, workspace }` / `externalFile { fileName, filePath }` 区分归档来源，互斥位置不再由多个可空字段表达。缓存键改用归档绝对路径，避免不同工作区同名笔记互相覆盖。
 - 网页端上传的 `.mdrf` 解包后只作为**外部文件副本**存进 IndexedDB（不写文件索引），打开与保存都按副本名读写。
 - 「移动到工作区」入口在便签卡片的更多操作菜单：工作区内的笔记与外部文件共用 `move_mdr_file`，由 `NoteFileLocation` 区分来源；网页端副本由 `moveLocalNoteToWorkspace` 把副本名补进文件索引。

@@ -16,13 +16,23 @@ import {
   startEditorTransitionKey,
 } from './routeTransition';
 import { recordRecentNote } from './homeActivity';
+import {
+  activateEditorTab,
+  editorTabKeyOf,
+  editorTabs,
+  ensureEditorTab,
+  removeEditorTab,
+} from './editorTabs';
 
 export function useOpenNote() {
   const startEditorTransition = inject(startEditorTransitionKey)!;
   const noteLoadController = inject(noteLoadControllerKey)!;
 
-  return async function openNote(note: NoteFileLocation): Promise<void> {
+  return async function openNote(note: NoteFileLocation): Promise<boolean> {
     const noteContext = noteFileContextOf(note);
+    const tabKey = editorTabKeyOf(noteContext);
+    const hadTab = editorTabs.value.some((tab) => tab.key === tabKey);
+    ensureEditorTab(noteContext);
     noteLoadController.setName(noteContext.fileName);
     let unlisten: (() => void) | undefined;
     try {
@@ -47,11 +57,21 @@ export function useOpenNote() {
           query: {
             ...(noteContext.dir ? { dir: noteContext.dir } : {}),
             ...(noteContext.filePath ? { path: noteContext.filePath } : {}),
+            ...(noteContext.draft ? { draft: '1' } : {}),
           },
         },
         () => Promise.resolve(),
       );
-      if (didNavigate) recordRecentNote(noteContext);
+      if (!didNavigate) {
+        if (!hadTab) removeEditorTab(tabKey);
+        return false;
+      }
+      activateEditorTab(tabKey);
+      recordRecentNote(noteContext);
+      return true;
+    } catch (error) {
+      if (!hadTab) removeEditorTab(tabKey);
+      throw error;
     } finally {
       unlisten?.();
     }

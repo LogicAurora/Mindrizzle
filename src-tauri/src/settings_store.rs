@@ -91,10 +91,14 @@ fn validate_key(key: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn settings_path() -> Result<PathBuf, String> {
+pub(crate) fn config_dir() -> Result<PathBuf, String> {
     let dirs =
         AppDirs::new(Some("Mindrizzle"), false).ok_or_else(|| "无法解析应用配置目录".to_owned())?;
-    Ok(dirs.config_dir.join("settings.json"))
+    Ok(dirs.config_dir)
+}
+
+fn settings_path() -> Result<PathBuf, String> {
+    Ok(config_dir()?.join("settings.json"))
 }
 
 fn read_settings() -> Result<HashMap<String, Value>, String> {

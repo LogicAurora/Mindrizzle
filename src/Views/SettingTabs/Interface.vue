@@ -5,6 +5,11 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import MdrSettingsPageBase from './MdrSettingsPageBase.vue';
 import { isAdaptiveCursorEnabled, saveAdaptiveCursorPreference } from '../../utils/adaptiveCursor';
 import {
+  isEditorAutoSaveEnabled,
+  loadEditorAutoSavePreference,
+  saveEditorAutoSavePreference,
+} from '../../utils/editorAutoSave';
+import {
   applyCanvasAutoPan,
   CANVAS_AUTO_PAN_RANGE,
   canvasAutoPan,
@@ -55,6 +60,11 @@ function toggleAdaptiveCursor(value: unknown) {
   void saveAdaptiveCursorPreference(value).catch(reportSettingsError);
 }
 
+function toggleEditorAutoSave(value: unknown) {
+  if (typeof value !== 'boolean') return;
+  void saveEditorAutoSavePreference(value).catch(reportSettingsError);
+}
+
 function updateAutoPanEdge(value: unknown) {
   if (typeof value !== 'number') return;
   applyCanvasAutoPan({ edge: value });
@@ -93,6 +103,7 @@ onMounted(() => {
     loadTitleRollDirection(),
     loadCommandPaletteShortcut(),
     loadCanvasAutoPan(),
+    loadEditorAutoSavePreference(),
   ]).catch(reportSettingsError);
 });
 
@@ -106,6 +117,23 @@ onUnmounted(() => {
 </script>
 <template>
   <MdrSettingsPageBase title="界面" subtitle="调整应用界面的交互细节。" :icon="mdiSwapVertical">
+    <section class="settings-section">
+      <div class="settings-section-head">
+        <div>
+          <div class="settings-section-title">笔记自动保存</div>
+          <div class="settings-section-caption">
+            默认画布始终自动保存；开启后工作区笔记也会在编辑停顿后自动保存，关闭时需手动保存或离开确认。
+          </div>
+        </div>
+      </div>
+      <v-switch
+        :model-value="isEditorAutoSaveEnabled"
+        color="primary"
+        label="非默认画布自动保存"
+        hide-details
+        @update:model-value="toggleEditorAutoSave"
+      />
+    </section>
     <section class="settings-section">
       <div class="settings-section-head">
         <div>

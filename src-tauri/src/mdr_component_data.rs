@@ -145,6 +145,7 @@ tauri_cmd! {
 
 fn resolve_scope(request: &ComponentScopeRequest) -> Result<ComponentFileTarget> {
     let location = mdr_file_op::resolve_note_archive(&request.location)?;
+    mdr_file_op::ensure_note_archive_exists(&request.location, &location)?;
     if !location.archive.is_file() {
         return Err(anyhow::anyhow!("文件不存在或者是个目录"));
     }
@@ -176,6 +177,7 @@ fn resolve_target(request: &ComponentFileRequest) -> Result<ComponentFileTarget>
                 file_name: file_name.clone(),
                 file_path: file_path.clone(),
             },
+            NoteFileLocation::Draft => NoteFileLocation::Draft,
         },
         uuid: request.uuid.clone(),
     })?;

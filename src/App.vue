@@ -9,6 +9,8 @@ import {
   mdiCalendarBlankOutline,
   mdiCogOutline,
   mdiHomeOutline,
+  mdiFolderMultipleOutline,
+  mdiChartTimelineVariant,
 } from '@mdi/js';
 import {
   computed,
@@ -92,6 +94,8 @@ import { isAdaptiveCursorEnabled, loadAdaptiveCursorPreference } from './utils/a
 import { checkFirstRunSetup } from './utils/firstRunSetup';
 import { activeEasterEggEffect, attachSecretKeyboard, playEasterEgg } from './utils/easterEggs';
 import { isDeveloperMode } from './utils/developerMode';
+import { activeTabKey, editorTabs } from './utils/editorTabs';
+import { flushActiveEditor } from './utils/editorFlush';
 import { Z_LAYER } from './Controls/Canvas/Core/zIndex';
 const transitionClassMap = {
   VSlideXTransition: 'slide-x-transition',
@@ -351,6 +355,14 @@ const minimizeToFloat = async () => {
   }
 };
 
+// 退出前必须处理编辑器未保存内容：自动保存开启时静默刷盘，否则弹保存确认框
+const exitApplication = async () => {
+  isCloseDialogOpen.value = false;
+  const flushed = await flushActiveEditor();
+  if (!flushed) return;
+  await exit(0);
+};
+
 const titleRollName = computed(() =>
   titleRollDirection.value === 'top-down' ? 'title-roll-down' : 'title-roll-up',
 );
@@ -366,8 +378,10 @@ const toolbarHeight = computed(
 const appTitle = computed(() => {
   if (isSelectionMode.value) return `已选 ${selectionCount.value} 份`;
   if (isBootTitleVisible.value) return APP_TITLE_FALLBACK;
-  if (currentRoute.name === 'editor')
-    return String(currentRoute.params.fileName ?? APP_TITLE_FALLBACK);
+  if (currentRoute.name === 'editor') {
+    const activeTab = editorTabs.value.find((tab) => tab.key === activeTabKey.value);
+    return activeTab?.title ?? String(currentRoute.params.fileName ?? APP_TITLE_FALLBACK);
+  }
   const title = currentRoute.meta.title;
   return typeof title === 'string' ? title : APP_TITLE_FALLBACK;
 });
@@ -485,11 +499,25 @@ function navigateFromMenu(path: string) {
       temporary
     >
       <v-list :lines="false" density="compact" nav>
-        <v-list-item :prepend-icon="mdiHomeOutline" title="首页" @click="navigateFromMenu('/')" />
+        <v-list-item
+          :prepend-icon="mdiHomeOutline"
+          title="首页"
+          @click="navigateFromMenu('/home')"
+        />
         <v-list-item
           :prepend-icon="mdiFormatListBulleted"
           title="便签集"
           @click="navigateFromMenu('/set')"
+        />
+        <v-list-item
+          title="工作区"
+          :prepend-icon="mdiFolderMultipleOutline"
+          @click="navigateFromMenu('/workspaces')"
+        />
+        <v-list-item
+          title="回顾与统计"
+          :prepend-icon="mdiChartTimelineVariant"
+          @click="navigateFromMenu('/stats')"
         />
         <v-list-item
           :prepend-icon="mdiCalendarBlankOutline"
@@ -524,8 +552,12 @@ function navigateFromMenu(path: string) {
 
     <v-main class="no-scrollbar">
       <router-view style="height: 100%" v-slot="{ Component, route }">
-        <Transition :name="resolveTransitionName()" @before-leave="hideLeavingRoute">
-          <component :is="Component" :key="route.path" />
+        <Transition
+          :name="resolveTransitionName()"
+          :mode="route.name === 'editor' ? 'out-in' : undefined"
+          @before-leave="hideLeavingRoute"
+        >
+          <component :is="Component" :key="route.name === 'editor' ? 'editor' : route.path" />
         </Transition>
       </router-view>
     </v-main>
@@ -540,7 +572,7 @@ function navigateFromMenu(path: string) {
           <v-btn variant="text" @click="isCloseDialogOpen = false">取消</v-btn>
           <v-spacer />
           <v-btn variant="tonal" @click="minimizeToFloat">缩小到悬浮球</v-btn>
-          <v-btn color="primary" @click="exit(0)">退出应用</v-btn>
+          <v-btn color="primary" @click="exitApplication">退出应用</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
