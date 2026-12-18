@@ -217,21 +217,6 @@ const fetchFileList = (): Promise<string[]> => readFileIndex();
 const isFileNameValid = async (fileName: string): Promise<boolean> =>
   !(await readFileIndex()).includes(fileName);
 
-const getFileMeta = async (fileName: string): Promise<NoteMeta & { updatedAt: number }> => {
-  const { note } = await requireNote(fileName);
-  // 旧存档无 updatedAt，故容忍缺失
-  return { ...note.meta, updatedAt: note.updatedAt ?? 0 };
-};
-
-const getFileBody = async (fileName: string): Promise<{ content: string }> => ({
-  content: (await requireNote(fileName)).note.content,
-});
-
-const setFileBody = async (fileName: string, content: string): Promise<void> => {
-  const { resolved, note } = await requireNote(fileName);
-  await writeNote(resolved, { ...note, content, updatedAt: Date.now() });
-};
-
 const setFileMeta = async (fileName: string, meta: NoteMeta): Promise<void> => {
   const { resolved, note } = await requireNote(fileName);
   await writeNote(resolved, { ...note, meta, updatedAt: Date.now() });

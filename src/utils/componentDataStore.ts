@@ -1,5 +1,6 @@
 import {
   fileOperations,
+  noteFileContextOf,
   noteFileLocationOf,
   type NoteFileContext,
   type NoteFileLocation,
@@ -195,7 +196,8 @@ export async function copyComponentFiles(
       ? source
       : noteFileLocationOf(source)
     : undefined;
-  const sourceStore = new ComponentDataStore(source?.fileName, sourceLocation);
+  const sourceFileName = sourceLocation ? noteFileContextOf(sourceLocation).fileName : undefined;
+  const sourceStore = new ComponentDataStore(sourceFileName, sourceLocation);
   const targetStore = new ComponentDataStore();
   const files = await sourceStore.listFiles(sourceUuid);
   for (const path of files) {
