@@ -39,6 +39,7 @@ import {
   vueComponentNodeView,
 } from './extensions/vue-component.ts';
 import { atomBlockKeyboard } from './extensions/atom-block-keyboard.ts';
+import { clipboardPastePlugin } from './extensions/clipboard-paste.ts';
 import { embedCopySourcePlugin, embedPasteRule } from './extensions/embed-paste.ts';
 import { mentionNode, type MentionPayload } from './extensions/mention.ts';
 import { generateBlockUuid } from '../../../../utils/blockUuid.ts';
@@ -47,6 +48,8 @@ import { defineSubscript } from 'prosekit/extensions/subscript';
 import { defineSuperscript } from 'prosekit/extensions/superscript';
 import { defineGapCursor } from 'prosekit/extensions/gap-cursor';
 import { defineHorizontalRule } from 'prosekit/extensions/horizontal-rule';
+import { defineCode } from '@prosekit/extensions/code';
+import { defineHardBreak } from '@prosekit/extensions/hard-break';
 import { Fragment, Slice } from 'prosekit/pm/model';
 import type { Node as ProseMirrorNode, Schema } from 'prosekit/pm/model';
 import { TextSelection } from 'prosekit/pm/state';
@@ -193,13 +196,17 @@ export function defineExtension() {
     defineBaseKeymap(),
     defineHistory(),
     defineHeading(),
-    definePlaceholder({ placeholder: '写点什么吧 [按下/打开菜单，@ 提及标签与便签]' }),
+    definePlaceholder({
+      placeholder: '写点什么吧 [按下/打开菜单，@ 提及标签与便签，+ 插入内联块]',
+    }),
     defineList(),
     defineBlockquote(),
     defineSubscript(),
     defineSuperscript(),
     defineGapCursor(),
     defineHorizontalRule(),
+    defineCode(),
+    defineHardBreak(),
     defineMath({
       renderMathBlock: renderKaTeXMathBlock,
       renderMathInline: renderKaTeXMathInline,
@@ -223,6 +230,7 @@ export function defineExtension() {
     highlightKeymap,
     vueComponentNode,
     vueComponentNodeView,
+    clipboardPastePlugin,
     embedPasteRule,
     embedCopySourcePlugin,
     atomBlockKeyboard,

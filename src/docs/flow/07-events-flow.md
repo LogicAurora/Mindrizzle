@@ -213,6 +213,25 @@ flowchart TD
 >
 > 嵌入块自己要接管选区时，用比 `:where(.editor-mount.ProseMirror) ::selection` 更高的优先级把原生高亮关掉：代码块就是按 `selectionStart/End` 在高亮层 `code` 上取 Range，再画到 textarea 上的 `.selection-layer`（两层同字体、滚动同步，坐标同样折回布局像素）。
 
+## 图 7.7 输入 + 打开内联块菜单与外部富文本 / markdown 粘贴
+
+```mermaid
+flowchart TD
+  A["输入 + 或 +关键字"] --> B["AutocompleteRoot 按正则匹配<br/>空白/行首后的 +，菜单项来自 blockDefinitions 的 embed 块"]
+  B --> C["选择项 → insertVueComponent(nodeName, defaultProps)"]
+  C --> D["删除 +匹配文本<br/>光标按 placeCaretAfterEmbed 落在节点后"]
+
+  F["编辑器 paste 事件"] --> G{"剪贴板 HTML 含 data-pm-slice？"}
+  G -->|是| H["走默认 parseFromClipboard<br/>embedPasteRule 换 uuid 并复制资产"]
+  G -->|否| I["clipboard-paste.handlePaste 接管"]
+  I --> J["HTML 经 DOMPurify 清洗后剥掉伪造嵌入标记<br/>markdown 由 marked 转 HTML"]
+  J --> K["pre → CodeBlock、table → TableBlock<br/>img 下载/解码写入组件目录 → ImageBlock"]
+  K --> L["DOMParser.parseSlice 插入<br/>标题 / 列表 / 引用 / 行内格式沿用 schema"]
+  L --> M["末尾非文本块时补空段落<br/>光标落到段内，拖出后文档仍合法"]
+```
+
+> 与 `/`（SlashMenu）、`@`（MentionMenu）一致，`+` 触发 `PlusMenu` 输入菜单：只在行首或空白后的 `+` 匹配，避免 C++、a+b 误弹，`+` 后可继续输入关键字过滤；菜单项动态来自注册表里声明了 `embed` 的非 devOnly 块，默认 props 由 `defaultConfig()` 经 `embed.toProps()` 生成，因此新增可嵌入块无需改菜单。外部粘贴由 `clipboardPastePlugin` 的 `handlePaste` 统一接管：内部复制（HTML 带 `data-pm-slice`）仍走 ProseMirror 默认解析与 `embedPasteRule`；外部内容先清洗再转成标准 DOM，代码块 / 表格 / 图片直接生成对应内嵌节点，图片文件或可下载图片写入该节点 uuid 的 `ComponentsData` 目录，失败退化为链接文本；纯文本仅在 `looksLikeMarkdown` 判定含 markdown 语法时才转富文本，否则保持默认纯文本粘贴；若剪贴板同时带语法高亮用的浅层 HTML（如从 VS Code 复制 markdown），仍优先按纯文本 markdown 转换。粘贴结束后若文档末尾不是文本块，会补一个空段落并放置光标，避免只剩嵌入块时既没有光标落点、拖出成块删掉节点后文档也非法；拖出成块本身在文档仅剩一个节点时也会用空段落替换。富文本内容只在挂载与 `loadConfig` 时外部加载，`syncComponentData` 回写 `config.content` 不再触发回灌，否则拖出删除节点前保存的旧内容会在 Vue 下一帧把已删节点重新套回来。为此 schema 新增 `code` mark 与 `hardBreak` 节点。
+
 ## 维护提示
 
 - 新增事件 → 更新 02-contracts + 本文件对应图

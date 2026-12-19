@@ -126,6 +126,7 @@
         </div>
         <blockHandle :editor="editor" :read-only="readOnly" />
         <SlashMenu v-if="!readOnly" :commands="editor.commands" />
+        <PlusMenu v-if="!readOnly" :editor="editor" />
         <MentionMenu v-if="!readOnly" :commands="editor.commands" />
         <!-- .vdr 的 transform 祖先会使 fixed 基准偏移，所以 Teleport 到 body -->
         <Teleport to="body">
@@ -222,6 +223,7 @@ import './selectionStyles.css';
 
 import blockHandle from './extensions/block-handle.vue';
 import SlashMenu from './extensions/SlashMenu.vue';
+import PlusMenu from './extensions/PlusMenu.vue';
 import MentionMenu from './extensions/MentionMenu.vue';
 import RowDropIndicator from './extensions/RowDropIndicator.vue';
 import {
@@ -2258,16 +2260,10 @@ watch(autoHeight, (v) => {
   if (v) requestAnimationFrame(() => syncAutoHeight());
 });
 
+// 内容只在挂载与 loadConfig 时外部加载；保存回写 config.content 不再回灌，否则旧内容会在拖出等编辑后被重新套用
 function importJSON(json: NodeJSON) {
   applyContent(json);
 }
-
-watch(
-  () => richTextConfig.value.content,
-  (v) => {
-    if (v) applyContent(v as NodeJSON);
-  },
-);
 
 defineExpose({
   commands: editor.commands,

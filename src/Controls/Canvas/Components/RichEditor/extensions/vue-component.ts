@@ -725,8 +725,6 @@ export const vueComponentNodeView = defineVueNodeView({
         if (readOnly.value) return;
         const pos = getPos();
         if (typeof pos !== 'number') return;
-        // doc 需 block+，仅剩该节点时抽出会留下非法空文档，所以不响应
-        if (view.state.doc.childCount <= 1) return;
         const payload = {
           componentName: node.value.attrs.componentName as string,
           props: node.value.attrs.props as Record<string, any>,
@@ -737,7 +735,18 @@ export const vueComponentNodeView = defineVueNodeView({
         };
         window.dispatchEvent(new CustomEvent('Mindrizzle:extract-component', { detail: payload }));
         if (!payload.accepted) return;
-        view.dispatch(view.state.tr.delete(pos, pos + node.value.nodeSize));
+        // doc 需 block+，抽走最后一个非文本块时补空段落，否则删除会留下非法空文档
+        const tr = view.state.tr;
+        if (view.state.doc.childCount <= 1) {
+          tr.replaceWith(
+            pos,
+            pos + node.value.nodeSize,
+            view.state.schema.nodes.paragraph.create(),
+          );
+        } else {
+          tr.delete(pos, pos + node.value.nodeSize);
+        }
+        view.dispatch(tr);
       };
 
       const enforceMaxWidth = () => {

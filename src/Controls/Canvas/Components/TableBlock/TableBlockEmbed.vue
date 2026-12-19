@@ -43,14 +43,18 @@ import {
 // 块定义是同步注册的，vxe-table 体积不能跟着进首屏包
 const TableGrid = defineAsyncComponent(() => import('./TableGrid.vue'));
 
-const props = defineProps<{
-  rows?: unknown;
-  header?: boolean;
-  stripe?: boolean;
-  showIndex?: boolean;
-  merges?: unknown;
-  readOnly?: boolean;
-}>();
+// Vue 的 Boolean prop 缺省会转成 false，所以 header 必须显式给默认 true 才能匹配块默认配置
+const props = withDefaults(
+  defineProps<{
+    rows?: unknown;
+    header?: boolean;
+    stripe?: boolean;
+    showIndex?: boolean;
+    merges?: unknown;
+    readOnly?: boolean;
+  }>(),
+  { header: true, stripe: false, showIndex: false, readOnly: false },
+);
 
 const emit = defineEmits<{
   (e: 'update-props', patch: Record<string, unknown>): void;
