@@ -58,7 +58,7 @@
       <v-divider />
 
       <v-card-actions class="export-dialog__actions">
-        <span class="text-caption text-medium-emphasis">
+        <span v-if="!xs" class="text-caption text-medium-emphasis">
           {{
             mode === 'html'
               ? '导出的网页为只读画布，可直接分享；支持拖动平移、滚轮缩放与按键提示。'
@@ -118,6 +118,7 @@ import {
 } from '../utils/noteExport/exportPdf';
 import { saveHtmlFile } from '../utils/noteExport/saveExport';
 import type { ExportCanvasSnapshot, ExportFormat } from '../utils/noteExport/types';
+import { useDisplay } from 'vuetify';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -153,6 +154,8 @@ const previewZoom = ref(DEFAULT_PREVIEW_ZOOM);
 const isExporting = ref(false);
 const isHintOpen = ref(false);
 const hintText = ref('');
+
+const { xs } = useDisplay();
 
 const prepareToken = ref(0);
 const needsInternalRender = computed(
@@ -282,7 +285,6 @@ watch(
   gap: 12px;
   height: 100%;
   font-size: 13px;
-  color: rgb(var(--v-theme-on-surface-variant));
 }
 
 .export-dialog__frame {
@@ -308,7 +310,6 @@ watch(
   gap: 4px;
   height: 36px;
   padding: 0 12px;
-  color: rgb(var(--v-theme-on-surface-variant));
   font-size: 12px;
 }
 
