@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiDownload } from '@mdi/js';
+import { mdiAlertCircleOutline, mdiDownload, mdiTagOutline } from '@mdi/js';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { computed } from 'vue';
@@ -39,42 +39,83 @@ const statusText = computed(() => {
 </script>
 
 <template>
-  <v-dialog v-model="isOpen" max-width="560" scrollable>
+  <v-dialog v-model="isOpen" max-width="600" scrollable>
     <v-card>
-      <v-card-item>
-        <v-card-title>发现新版本 {{ updateInfo?.version }}</v-card-title>
-        <v-card-subtitle>当前版本 {{ updateInfo?.currentVersion }}</v-card-subtitle>
+      <v-card-item class="pb-3">
+        <template #prepend>
+          <v-avatar color="primary" variant="tonal" rounded="lg">
+            <v-icon :icon="mdiDownload" />
+          </v-avatar>
+        </template>
+        <v-card-title class="d-flex align-center flex-wrap ga-2">
+          <span>发现新版本</span>
+          <v-chip size="small" color="primary" variant="flat">v{{ updateInfo?.version }}</v-chip>
+        </v-card-title>
+        <v-card-subtitle class="mt-1 d-flex align-center ga-1">
+          <v-icon :icon="mdiTagOutline" size="14" />
+          <span>当前版本 {{ updateInfo?.currentVersion }}</span>
+        </v-card-subtitle>
       </v-card-item>
-      <v-card-text class="update-notes">
-        <div v-if="notesHtml" v-html="notesHtml" />
-        <p v-else class="text-medium-emphasis">该版本未提供更新说明。</p>
-        <p v-if="statusText" class="text-medium-emphasis update-status">{{ statusText }}</p>
-        <p v-if="isUpdatePreview" class="text-medium-emphasis update-status">
+
+      <v-divider />
+
+      <v-card-text class="pt-4">
+        <div v-if="notesHtml" class="update-notes" v-html="notesHtml" />
+        <v-alert v-else density="compact" variant="tonal" type="info">
+          该版本未提供更新说明。
+        </v-alert>
+
+        <v-alert
+          v-if="isUpdatePreview"
+          class="mt-4"
+          density="compact"
+          variant="tonal"
+          type="warning"
+        >
           预览模式：不会真正下载安装。
-        </p>
-        <v-progress-linear
-          v-if="statusText"
-          class="mt-2"
-          :model-value="updatePercent ?? 0"
-          :indeterminate="updatePercent === null"
-          height="4"
-          rounded
-        />
-        <p v-if="updatePhase === 'failed' && updateError" class="text-error update-status">
+        </v-alert>
+
+        <v-alert
+          v-if="updatePhase === 'failed' && updateError"
+          class="mt-4"
+          density="compact"
+          variant="tonal"
+          type="error"
+          :icon="mdiAlertCircleOutline"
+        >
           {{ updateError }}
-        </p>
+        </v-alert>
+
+        <v-card v-if="statusText" class="mt-4" variant="tonal" color="primary">
+          <v-card-text class="py-3">
+            <div class="update-status-text">{{ statusText }}</div>
+            <v-progress-linear
+              class="mt-3"
+              :model-value="updatePercent ?? 0"
+              :indeterminate="updatePercent === null"
+              height="6"
+              rounded
+              color="primary"
+            />
+          </v-card-text>
+        </v-card>
       </v-card-text>
-      <v-card-actions>
+
+      <v-divider />
+
+      <v-card-actions class="pa-3">
         <v-spacer />
         <v-btn variant="text" :disabled="isUpdateBusy" @click="closeUpdateDialog">稍后</v-btn>
         <v-btn
           v-if="updatePhase === 'available'"
           color="primary"
+          variant="flat"
           :prepend-icon="mdiDownload"
           :disabled="isUpdatePreview"
           @click="installUpdate"
-          >下载并安装</v-btn
         >
+          下载并安装
+        </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -82,17 +123,19 @@ const statusText = computed(() => {
 
 <style scoped>
 .update-notes {
-  max-height: 360px;
-  overflow-y: auto;
-  line-height: 1.6;
+  line-height: 1.65;
+  font-size: 0.875rem;
+  color: rgba(var(--v-theme-on-surface), 0.85);
 }
 
 .update-notes :deep(h1),
 .update-notes :deep(h2),
 .update-notes :deep(h3) {
-  margin: 12px 0 6px;
-  font-size: 0.95rem;
+  margin: 14px 0 6px;
+  font-size: 0.9rem;
   font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgb(var(--v-theme-on-surface));
 }
 
 .update-notes :deep(h1:first-child),
@@ -101,24 +144,54 @@ const statusText = computed(() => {
   margin-top: 0;
 }
 
-.update-notes :deep(ul) {
+.update-notes :deep(p) {
+  margin: 6px 0;
+}
+
+.update-notes :deep(ul),
+.update-notes :deep(ol) {
+  margin: 6px 0;
   padding-left: 20px;
+}
+
+.update-notes :deep(ul) {
   list-style: disc;
+}
+
+.update-notes :deep(ol) {
+  list-style: decimal;
+}
+
+.update-notes :deep(li) {
+  margin: 2px 0;
 }
 
 .update-notes :deep(a) {
   color: rgb(var(--v-theme-primary));
+  text-decoration: none;
+}
+
+.update-notes :deep(a:hover) {
+  text-decoration: underline;
 }
 
 .update-notes :deep(code) {
-  padding: 0 4px;
-  border-radius: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
   background: rgba(var(--v-theme-on-surface), 0.08);
   font-size: 0.85em;
 }
 
-.update-status {
-  margin-top: 12px;
+.update-notes :deep(hr) {
+  margin: 12px 0;
+  border: none;
+  border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+}
+
+.update-status-text {
   font-size: 0.85rem;
+  font-weight: 500;
+  color: rgb(var(--v-theme-on-primary));
+  opacity: 0.9;
 }
 </style>

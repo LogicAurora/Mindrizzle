@@ -360,7 +360,6 @@ const organizeEntries = [
   align-items: center;
   gap: 8px;
   padding: 16px 8px;
-  color: rgb(var(--v-theme-on-surface-variant));
   cursor: pointer;
 }
 

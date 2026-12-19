@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { mdiCheckCircle, mdiDownload, mdiRefresh } from '@mdi/js';
+import {
+  mdiAlertCircleOutline,
+  mdiCheckCircle,
+  mdiDownload,
+  mdiRefresh,
+  mdiTagOutline,
+  mdiUpdate,
+} from '@mdi/js';
 import { isTauri } from '@tauri-apps/api/core';
 import { computed, onMounted, ref } from 'vue';
 
@@ -52,6 +59,20 @@ const statusText = computed(() => {
   }
 });
 
+const statusTone = computed<'idle' | 'active' | 'success' | 'error'>(() => {
+  if (updatePhase.value === 'failed') return 'error';
+  if (updatePhase.value === 'latest') return 'success';
+  if (
+    updatePhase.value === 'checking' ||
+    updatePhase.value === 'downloading' ||
+    updatePhase.value === 'installing' ||
+    updatePhase.value === 'available'
+  ) {
+    return 'active';
+  }
+  return 'idle';
+});
+
 function handleChannelChange(value: unknown) {
   const matched = CHANNEL_OPTIONS.find((item) => item.value === value);
   if (!matched) return;
@@ -62,101 +83,156 @@ function handleChannelChange(value: unknown) {
 </script>
 
 <template>
-  <section class="about-update" aria-label="应用更新">
-    <div class="update-heading">
-      <h2>应用更新</h2>
-      <p>从官方发布渠道获取新版本，安装后应用会自动重启。</p>
-    </div>
-    <div class="update-controls">
-      <v-select
-        :model-value="channel"
-        :items="CHANNEL_OPTIONS"
-        item-title="title"
-        item-value="value"
-        :disabled="!isDesktop || !isUpdateSupported || isUpdateBusy"
-        class="update-channel"
-        density="comfortable"
-        variant="outlined"
-        label="更新渠道"
-        hide-details
-        @update:model-value="handleChannelChange"
-      />
-      <v-btn
-        v-if="
-          updatePhase === 'available' ||
-          updatePhase === 'downloading' ||
-          updatePhase === 'installing'
-        "
-        :prepend-icon="mdiDownload"
-        color="primary"
-        :loading="updatePhase === 'downloading' || updatePhase === 'installing'"
-        :disabled="!isDesktop || !isUpdateSupported"
-        @click="installUpdate"
-        >下载并安装</v-btn
-      >
-      <v-btn
-        v-else
-        :prepend-icon="mdiRefresh"
-        color="primary"
-        variant="tonal"
-        :loading="updatePhase === 'checking'"
-        :disabled="!isDesktop || !isUpdateSupported || isUpdateBusy"
-        @click="runCheck()"
-        >检查更新</v-btn
-      >
-    </div>
-    <div class="text-caption update-status" :class="{ 'text-error': updatePhase === 'failed' }">
-      <v-icon v-if="updatePhase === 'latest'" :icon="mdiCheckCircle" size="16" />
-      {{ statusText }}
-    </div>
-  </section>
+  <v-card class="about-update" variant="tonal" rounded="lg">
+    <v-card-text class="pa-4">
+      <div class="update-head">
+        <div class="update-heading">
+          <div class="update-title">
+            <v-icon :icon="mdiUpdate" size="18" class="update-title-icon" />
+            <span>应用更新</span>
+          </div>
+          <p class="update-caption">从官方发布渠道获取新版本，安装后应用会自动重启。</p>
+        </div>
+        <v-chip
+          v-if="updatePhase === 'available' && updateInfo?.version"
+          size="small"
+          color="primary"
+          variant="flat"
+          :prepend-icon="mdiTagOutline"
+        >
+          v{{ updateInfo.version }}
+        </v-chip>
+      </div>
+
+      <v-divider class="my-3" />
+
+      <div class="update-controls">
+        <v-select
+          :model-value="channel"
+          :items="CHANNEL_OPTIONS"
+          item-title="title"
+          item-value="value"
+          :disabled="!isDesktop || !isUpdateSupported || isUpdateBusy"
+          class="update-channel"
+          density="compact"
+          variant="outlined"
+          label="更新渠道"
+          hide-details
+          @update:model-value="handleChannelChange"
+        />
+        <v-btn
+          v-if="
+            updatePhase === 'available' ||
+            updatePhase === 'downloading' ||
+            updatePhase === 'installing'
+          "
+          size="small"
+          :prepend-icon="mdiDownload"
+          color="primary"
+          variant="flat"
+          :loading="updatePhase === 'downloading' || updatePhase === 'installing'"
+          :disabled="!isDesktop || !isUpdateSupported"
+          @click="installUpdate"
+        >
+          下载并安装
+        </v-btn>
+        <v-btn
+          v-else
+          size="small"
+          :prepend-icon="mdiRefresh"
+          color="primary"
+          variant="tonal"
+          :loading="updatePhase === 'checking'"
+          :disabled="!isDesktop || !isUpdateSupported || isUpdateBusy"
+          @click="runCheck()"
+        >
+          检查更新
+        </v-btn>
+      </div>
+
+      <div class="update-status" :class="`update-status--${statusTone}`">
+        <v-icon v-if="statusTone === 'success'" :icon="mdiCheckCircle" size="14" />
+        <v-icon v-else-if="statusTone === 'error'" :icon="mdiAlertCircleOutline" size="14" />
+        <span>{{ statusText }}</span>
+      </div>
+    </v-card-text>
+  </v-card>
 </template>
 
 <style scoped>
-/* 主题的 surface-variant 在部分配色里与页面底色几乎相同，所以用主色掺面色的方式自己叠一层，跟主题走 */
 .about-update {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   margin-top: 20px;
-  padding: 18px 20px;
-  border: 1px solid color-mix(in srgb, rgb(var(--v-theme-primary)) 32%, transparent);
-  border-radius: 8px;
-  background-color: color-mix(
-    in srgb,
-    rgb(var(--v-theme-primary)) 10%,
-    rgb(var(--v-theme-surface))
-  );
 }
 
-.update-heading h2 {
-  font-size: 1rem;
+.update-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.update-heading {
+  min-width: 0;
+}
+
+.update-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
   font-weight: 600;
   line-height: 1.4;
+  color: rgb(var(--v-theme-on-surface));
 }
 
-.update-heading p {
-  margin-top: 4px;
-  color: rgba(var(--v-theme-on-surface), 0.66);
-  font-size: 0.875rem;
+.update-title-icon {
+  color: rgb(var(--v-theme-primary));
+}
+
+.update-caption {
+  margin: 4px 0 0 26px;
+  font-size: 0.78rem;
   line-height: 1.5;
+  color: rgba(var(--v-theme-on-surface), 0.6);
 }
 
 .update-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .update-channel {
-  max-width: 240px;
+  flex: 0 1 200px;
+  min-width: 160px;
 }
 
 .update-status {
   display: flex;
   align-items: center;
-  gap: 4px;
-  opacity: 0.8;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  color: rgba(var(--v-theme-on-surface), 0.65);
+}
+
+.update-status--active {
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+}
+
+.update-status--success {
+  background: rgba(var(--v-theme-success), 0.12);
+  color: rgb(var(--v-theme-success));
+}
+
+.update-status--error {
+  background: rgba(var(--v-theme-error), 0.12);
+  color: rgb(var(--v-theme-error));
 }
 </style>
