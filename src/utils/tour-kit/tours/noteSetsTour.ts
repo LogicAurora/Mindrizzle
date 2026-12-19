@@ -73,7 +73,7 @@ export function createNoteSetsTourSteps(state: NoteSetsTourState): TourStep[] {
       id: 'create',
       target: '[data-tour="notes-fab"]',
       title: '新建便签',
-      content: '右下角的加号可以新建便签，也可以导入 .mdrf 文件。',
+      content: '右下角可以快速新建便签、填写信息详细新建，也可以导入 .mdrf 文件。',
       placement: 'left',
     },
     {

@@ -13,6 +13,7 @@ import {
   mdiDotsVertical,
   mdiDownload,
   mdiFilterVariant,
+  mdiFileDocumentEditOutline,
   mdiFileDocumentOutline,
   mdiFilePdfBox,
   mdiFolderMove,
@@ -21,6 +22,7 @@ import {
   mdiLanguageHtml5,
   mdiMagnify,
   mdiNoteOffOutline,
+  mdiNotePlusOutline,
   mdiPencil,
   mdiPlus,
   mdiRenameBox,
@@ -37,6 +39,7 @@ import { info } from '@tauri-apps/plugin-log';
 import { useRoute } from 'vue-router';
 
 import ExportNoteDialog from '../Controls/ExportNoteDialog.vue';
+import NewFileDialog from '../Controls/NewFileDialog.vue';
 import NoteDetailDialog, { type NoteDetailTarget } from '../Controls/NoteDetailDialog.vue';
 import TagLibraryMenu from '../Controls/TagLibraryMenu.vue';
 import WorkspaceSwitcher from '../Controls/WorkspaceSwitcher.vue';
@@ -1104,6 +1107,7 @@ const workspaceTargets = computed(() => [
 
 const detailTarget = ref<NoteSetItem | null>(null);
 const isDetailOpen = ref(false);
+const isCreateDialogOpen = ref(false);
 // 网页端只有默认工作区，跨工作区移动仅桌面端可用
 const canMoveNote = computed(
   () => !isWebEnv && activeSection.value.kind === 'workspace' && workspaceTargets.value.length > 1,
@@ -1937,7 +1941,13 @@ function formatUpdatedAt(timestamp: number): string {
     </div>
     <input ref="uploadInput" type="file" accept=".mdrf" class="d-none" @change="onUploadSelected" />
     <div class="speed-dial-anchor">
-      <v-speed-dial location="top center" transition="fade-transition">
+      <v-speed-dial
+        location="top center"
+        transition="fade-transition"
+        open-on-hover
+        :open-delay="10"
+        :close-delay="10"
+      >
         <template #activator="{ props: activatorProps }">
           <v-fab
             v-bind="activatorProps"
@@ -1947,11 +1957,47 @@ function formatUpdatedAt(timestamp: number): string {
             data-tour="notes-fab"
           />
         </template>
-        <v-btn key="create" :icon="mdiPlus" @click="createBlankNote" />
-        <v-btn v-if="isWebEnv" key="upload" :icon="mdiUpload" @click="triggerUpload" />
-        <v-btn v-else key="open" :icon="mdiFileDocumentOutline" @click="openExternalFile" />
+        <v-btn
+          key="create-blank"
+          :icon="mdiNotePlusOutline"
+          color="primary"
+          title="快速新建"
+          variant="flat"
+          @click="createBlankNote"
+        />
+        <v-btn
+          key="create-detailed"
+          :icon="mdiFileDocumentEditOutline"
+          color="secondary"
+          title="详细新建"
+          variant="flat"
+          @click="isCreateDialogOpen = true"
+        />
+        <v-btn
+          v-if="isWebEnv"
+          key="upload"
+          :icon="mdiUpload"
+          color="tertiary"
+          title="导入 .mdrf"
+          variant="flat"
+          @click="triggerUpload"
+        />
+        <v-btn
+          v-else
+          key="open"
+          :icon="mdiFileDocumentOutline"
+          color="tertiary"
+          title="打开外部文件"
+          variant="flat"
+          @click="openExternalFile"
+        />
       </v-speed-dial>
     </div>
+    <NewFileDialog
+      :is-open="isCreateDialogOpen"
+      :dir="activeSection.kind === 'workspace' ? activeDir : undefined"
+      @update:close="isCreateDialogOpen = $event.status"
+    />
     <NoteDetailDialog
       :is-open="isDetailOpen"
       :note="detailTarget"
