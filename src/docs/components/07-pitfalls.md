@@ -52,7 +52,7 @@
 2. 所有写入走 `ctx.setConfig`。
 3. 需要进富文本已声明 `embed`。
 4. 视口外快照策略符合内容类型。
-5. `bunx vue-tsc --noEmit` 通过。
+5. `bunx tsc --runExternalCode --noEmit` 通过。
 6. 实操：加块 → 设置 → 只读 → 移出视口再回来 → 保存重开。
 
 ## 维护

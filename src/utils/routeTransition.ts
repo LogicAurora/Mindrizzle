@@ -18,7 +18,7 @@ export type StartEditorTransition = (
 export const noteLoadControllerKey: InjectionKey<NoteLoadController> = Symbol('noteLoadController');
 export const startEditorTransitionKey: InjectionKey<StartEditorTransition> =
   Symbol('startEditorTransition');
-export const isDebugLoadingEnabled = ref(false);
+export const isDebugLoadingEnabled = ref<boolean | null>(false);
 
 // main.ts 要导 App.vue、App.vue 又要读过渡名，放一起会形成循环导入，故单独成模块
 export const routeTransition = ref<TransitionName>('VFadeTransition');

@@ -156,7 +156,7 @@ const FEATURE_GROUPS = [
 const { mobile } = useDisplay();
 const step = ref<number>(FIRST_STEP);
 const settingsError = ref('');
-const acknowledged = ref<string[]>([]);
+const acknowledged = ref<string[] | null>([]);
 
 const isOpen = computed({
   get: () => isFirstRunSetupOpen.value,
@@ -167,7 +167,7 @@ const isOpen = computed({
 
 const isLastStep = computed(() => step.value >= SETUP_STEPS.length);
 const isWelcomeAcknowledged = computed(() =>
-  WELCOME_ACKS.every((ack) => acknowledged.value.includes(ack.id)),
+  WELCOME_ACKS.every((ack) => acknowledged.value?.includes(ack.id)),
 );
 const canGoNext = computed(() => step.value > FIRST_STEP || isWelcomeAcknowledged.value);
 
@@ -176,7 +176,7 @@ watch(isOpen, (open) => {
   if (!open) return;
   step.value = FIRST_STEP;
   settingsError.value = '';
-  acknowledged.value = [];
+  acknowledged.value = null;
 });
 
 function reportSettingsError(error: unknown) {

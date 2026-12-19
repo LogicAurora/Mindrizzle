@@ -6,8 +6,8 @@
         :icon="mdiExitToApp"
         color="white"
         variant="text"
-        title="返回首页"
-        @click="router.push('/home')"
+        title="返回便签集"
+        @click="router.push('/set')"
       />
     </Teleport>
     <Teleport to="#toolbar-actions" defer>

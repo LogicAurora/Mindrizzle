@@ -55,10 +55,7 @@ jobs:
         run: wasm-pack build src-wasm --out-dir pkg --target bundler --release
 
       - name: Type check (TS)
-        run: bun run tsc --noEmit
-
-      - name: Type check (Vue SFC)
-        run: bun run vue-tsc --noEmit
+        run: bun run tsc --runExternalCode --noEmit
 
       - name: Build
         run: bunx vite build --base=/

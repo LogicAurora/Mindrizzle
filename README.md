@@ -155,16 +155,16 @@ bun run tauri dev
 
 ```bash
 # TypeScript 类型检查
-bunx tsc --noEmit
+bunx tsc --runExternalCode --noEmit
 
-# 完整前端检查与构建（vue-tsc + Vite）
+# 完整前端检查与构建
 bun run build
 
 # Rust 编译检查
 cd src-tauri && cargo check
 ```
 
-`bun run build` 会先用 `wasm-pack` 编译几何模块，再运行 Vue/TypeScript 检查和 Vite 构建。项目使用 TypeScript 7，同时安装 TypeScript 6 以兼容当前 `vue-tsc` 使用的编译器入口；升级 TypeScript 时也需要确认 `vue-tsc` 支持对应版本。Tauri 打包配置同样会调用 `bun run build`。
+`bun run build` 会先用 `wasm-pack` 编译几何模块，再运行 Vue/TypeScript 检查和 Vite 构建。项目使用 TypeScript 7。Tauri 打包配置同样会调用 `bun run build`。
 
 修改 Rust 文件归档逻辑后，运行 Rust 测试：
 

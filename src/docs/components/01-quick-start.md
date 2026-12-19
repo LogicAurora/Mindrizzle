@@ -112,7 +112,7 @@ export type TodoConfig = WidgetConfig & {
 
 ## 4. 验证
 
-1. `bunx vue-tsc --noEmit`
+1. `bunx tsc --runExternalCode --noEmit`
 2. 进编辑器点「待办」加块
 3. 勾选条目 → 打开设置加一条 → 切只读 → 移出视口再回来 → 保存重开
 

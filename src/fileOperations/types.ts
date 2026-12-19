@@ -115,7 +115,7 @@ export interface FileOperations {
   fetchFileNames(workspace: WorkspaceLocation): Promise<string[]>;
   isFileNameAvailable(fileName: string, workspace: WorkspaceLocation): Promise<boolean>;
   getNoteMeta(location: NoteFileLocation): Promise<NoteMetaView>;
-  getNoteBody(location: NoteFileLocation, debugProgress?: boolean): Promise<NoteBody>;
+  getNoteBody(location: NoteFileLocation, debugProgress?: boolean | null): Promise<NoteBody>;
   setNoteBody(
     location: NoteFileLocation,
     content: string,

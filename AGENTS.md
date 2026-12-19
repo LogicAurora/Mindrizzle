@@ -23,7 +23,7 @@ cd src-tauri && cargo check  # Rust 侧编译检查
 cd src-tauri && cargo test   # 含模块文档里的 no_run doctest
 ```
 
-- `bun run build` 是完整前端验证入口，先运行 `wasm-pack`，再运行 `vue-tsc --noEmit` 与 Vite 构建。
+- `bun run build` 是完整前端验证入口，先运行 `wasm-pack`，再运行 `tsc --runExternalCode --noEmit` 与 Vite 构建。
 
 ## 注释规范（最高优先级）
 

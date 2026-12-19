@@ -228,7 +228,7 @@ type DateRange = unknown[];
 
 interface NoteSetFilters {
   tags: string[];
-  includeUntagged: boolean;
+  includeUntagged: boolean | null;
   tagMatchMode: TagMatchMode;
   updatedRange: DateRange;
 }
@@ -263,7 +263,7 @@ const isInlineFilterOpen = ref(false);
 const previewKey = ref<string | null>(null);
 const filterTagSearch = ref('');
 const draftSelectedTags = ref<string[]>([]);
-const draftIncludeUntagged = ref(false);
+const draftIncludeUntagged = ref<boolean | null>(false);
 const draftTagMatchMode = ref<TagMatchMode>('all');
 const draftUpdatedRange = shallowRef<DateRange>([]);
 const listSentinel = ref<HTMLElement | null>(null);
@@ -527,7 +527,7 @@ function openFilterDialog() {
 
 function applyFilters() {
   selectedTags.value = [...draftSelectedTags.value];
-  includeUntagged.value = draftIncludeUntagged.value;
+  includeUntagged.value = draftIncludeUntagged.value ?? false;
   tagMatchMode.value = draftTagMatchMode.value;
   updatedRange.value = [...draftUpdatedRange.value];
   isFilterDialogOpen.value = false;
