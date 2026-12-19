@@ -23,3 +23,25 @@ export async function saveTitleRollDirection(direction: TitleRollDirection): Pro
   titleRollDirection.value = direction;
   await setSetting(TITLE_ROLL_SETTING_KEY, direction);
 }
+
+export const STARTUP_PAGE_SETTING_KEY = 'startup-page';
+
+export type StartupPage = 'home' | 'canvas' | 'note-sets';
+
+export const DEFAULT_STARTUP_PAGE: StartupPage = 'home';
+
+export const startupPage = ref<StartupPage>(DEFAULT_STARTUP_PAGE);
+
+export function isStartupPage(value: unknown): value is StartupPage {
+  return value === 'home' || value === 'canvas' || value === 'note-sets';
+}
+
+export async function loadStartupPage(): Promise<void> {
+  const saved = await getSetting<unknown>(STARTUP_PAGE_SETTING_KEY);
+  if (isStartupPage(saved)) startupPage.value = saved;
+}
+
+export async function saveStartupPage(page: StartupPage): Promise<void> {
+  startupPage.value = page;
+  await setSetting(STARTUP_PAGE_SETTING_KEY, page);
+}

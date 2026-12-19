@@ -24,9 +24,13 @@ import {
   saveCommandPaletteShortcut,
 } from '../../utils/commandPaletteShortcut';
 import {
+  isStartupPage,
   isTitleRollDirection,
+  loadStartupPage,
   loadTitleRollDirection,
+  saveStartupPage,
   saveTitleRollDirection,
+  startupPage,
   titleRollDirection,
 } from '../../utils/uiPreference';
 
@@ -53,6 +57,12 @@ function selectTitleRollDirection(direction: unknown) {
   // 按钮组挂载时会带着当前值回调一次，相同值直接忽略，避免覆盖尚未读回的偏好
   if (!isTitleRollDirection(direction) || direction === titleRollDirection.value) return;
   void saveTitleRollDirection(direction).catch(reportSettingsError);
+}
+
+function selectStartupPage(page: unknown) {
+  // 按钮组挂载时会带着当前值回调一次，相同值直接忽略，避免覆盖尚未读回的偏好
+  if (!isStartupPage(page) || page === startupPage.value) return;
+  void saveStartupPage(page).catch(reportSettingsError);
 }
 
 function toggleAdaptiveCursor(value: unknown) {
@@ -100,6 +110,7 @@ function captureCommandPaletteShortcut(event: KeyboardEvent) {
 
 onMounted(() => {
   void Promise.all([
+    loadStartupPage(),
     loadTitleRollDirection(),
     loadCommandPaletteShortcut(),
     loadCanvasAutoPan(),
@@ -133,6 +144,24 @@ onUnmounted(() => {
         hide-details
         @update:model-value="toggleEditorAutoSave"
       />
+    </section>
+    <section class="settings-section">
+      <div class="settings-section-head">
+        <div>
+          <div class="settings-section-title">启动页面</div>
+          <div class="settings-section-caption">启动应用后自动打开的页面，默认首页。</div>
+        </div>
+      </div>
+      <v-btn-toggle
+        :model-value="startupPage"
+        mandatory
+        divided
+        @update:model-value="selectStartupPage"
+      >
+        <v-btn value="home">首页</v-btn>
+        <v-btn value="canvas">默认画布</v-btn>
+        <v-btn value="note-sets">便签集</v-btn>
+      </v-btn-toggle>
     </section>
     <section class="settings-section">
       <div class="settings-section-head">

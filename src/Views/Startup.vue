@@ -6,17 +6,27 @@ import { useRouter } from 'vue-router';
 
 import { getErrorMessage } from '../utils/getErrorMessage';
 import { openPendingOsFile } from '../utils/osFileOpen';
+import { loadStartupPage, startupPage } from '../utils/uiPreference';
 import { useOpenNote } from '../utils/useOpenNote';
 
 const router = useRouter();
 const openNote = useOpenNote();
 
+async function openStartupPage(): Promise<void> {
+  if (await openPendingOsFile(openNote)) return;
+  await loadStartupPage();
+  if (startupPage.value === 'canvas') {
+    await openNote({ kind: 'draft' });
+    return;
+  }
+  await router.replace(startupPage.value === 'note-sets' ? '/set' : '/home');
+}
+
 onMounted(async () => {
   try {
-    if (await openPendingOsFile(openNote)) return;
-    await openNote({ kind: 'draft' });
+    await openStartupPage();
   } catch (error) {
-    if (isTauri()) await logError(`打开默认画布失败：${getErrorMessage(error)}`);
+    if (isTauri()) await logError(`打开启动页面失败：${getErrorMessage(error)}`);
     await router.replace('/home');
   }
 });

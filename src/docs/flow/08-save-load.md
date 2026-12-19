@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-16 -->
+<!-- 最后验证: 2026-12-19 -->
 
 # 08 序列化与加载
 
@@ -141,7 +141,7 @@ flowchart TD
 - 自定义工作区：额外传 `dir`（绝对目录），归档为 `dir/<fileName>.mdrf`。
 - 外部文件：传 `filePath`（绝对路径），后端直接读写该归档，保存写回原文件。
 - 默认草稿：`NoteFileLocation` 新增 `draft`，后端固定指向应用配置目录的 `default.mdrf`（与 `settings.json` 同目录），不在任何工作区列表中；首次读取或写入时自动初始化空归档，不进入工作区文件扫描。
-- 启动路由 `/` 由 `Startup.vue` 占据：先消费系统关联文件待处理请求，没有再通过 `useOpenNote({ kind: 'draft' })` 打开默认画布；首页在 `/home` 作为导航与回退页。
+- 启动路由 `/` 由 `Startup.vue` 占据：先消费系统关联文件待处理请求，没有再按「设置 → 界面 → 启动页面」打开首页（`/home`，默认）、默认画布（`useOpenNote({ kind: 'draft' })`）或便签集（`/set`）；首页同时作为导航与异常回退页。
 - 另存为通过 `save_mdr_file_as` 把当前归档复制到目标工作区并重写元信息，默认草稿保留；成功后路由替换到新文件并重命名当前标签。
 - 概览、最近打开、统计与工作区分别由 `/home`、`/set?workspace=recent`、`/stats`、`/workspaces` 承担；`fetch_file_list` 逻辑不变。
 - 文件 IPC 统一收 `request` 结构体；`WorkspaceLocation` 用 `default` / `custom { dir }` 区分工作区，`NoteFileLocation` 用 `workspace { fileName, workspace }` / `externalFile { fileName, filePath }` 区分归档来源，互斥位置不再由多个可空字段表达。缓存键改用归档绝对路径，避免不同工作区同名笔记互相覆盖。

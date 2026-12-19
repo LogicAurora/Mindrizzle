@@ -33,7 +33,14 @@ import { isAdaptiveCursorEnabled, saveAdaptiveCursorPreference } from '../utils/
 import { BRAND_CHINESE_TAGLINE, BRAND_ENGLISH_TAGLINE } from '../utils/brandCopy';
 import { commandPaletteShortcut } from '../utils/commandPaletteShortcut';
 import { finishFirstRunSetup, isFirstRunSetupOpen } from '../utils/firstRunSetup';
-import { saveTitleRollDirection, titleRollDirection } from '../utils/uiPreference';
+import {
+  isStartupPage,
+  loadStartupPage,
+  saveStartupPage,
+  saveTitleRollDirection,
+  startupPage,
+  titleRollDirection,
+} from '../utils/uiPreference';
 
 const SETUP_STEPS = [
   { value: 1, title: '欢迎' },
@@ -156,6 +163,7 @@ const FEATURE_GROUPS = [
 const { mobile } = useDisplay();
 const step = ref<number>(FIRST_STEP);
 const settingsError = ref('');
+// 必须保持数组，Vuetify 4 只在值为数组时按多选处理，null 会退化成单选
 const acknowledged = ref<string[] | null>([]);
 
 const isOpen = computed({
@@ -176,7 +184,8 @@ watch(isOpen, (open) => {
   if (!open) return;
   step.value = FIRST_STEP;
   settingsError.value = '';
-  acknowledged.value = null;
+  acknowledged.value = [];
+  void loadStartupPage().catch(reportSettingsError);
 });
 
 function reportSettingsError(error: unknown) {
@@ -186,6 +195,11 @@ function reportSettingsError(error: unknown) {
 function toggleAdaptiveCursor(value: unknown) {
   if (typeof value !== 'boolean') return;
   void saveAdaptiveCursorPreference(value).catch(reportSettingsError);
+}
+
+function selectStartupPage(page: unknown) {
+  if (!isStartupPage(page) || page === startupPage.value) return;
+  void saveStartupPage(page).catch(reportSettingsError);
 }
 
 function selectTitleRollDirection(direction: unknown) {
@@ -278,6 +292,25 @@ function goToStep(nextStep: number) {
 
           <template #item.2>
             <div class="setup-step">
+              <v-row align="center" no-gutters>
+                <v-col cols="12" sm="8">
+                  <div class="text-subtitle-1 font-weight-medium">启动页面</div>
+                  <div class="setup-caption">启动应用后自动打开的页面，默认首页。</div>
+                </v-col>
+                <v-col cols="12" sm="4" class="d-flex justify-sm-end mt-2 mt-sm-0">
+                  <v-btn-toggle
+                    :model-value="startupPage"
+                    mandatory
+                    divided
+                    @update:model-value="selectStartupPage"
+                  >
+                    <v-btn value="home">首页</v-btn>
+                    <v-btn value="canvas">默认画布</v-btn>
+                    <v-btn value="note-sets">便签集</v-btn>
+                  </v-btn-toggle>
+                </v-col>
+              </v-row>
+              <v-divider />
               <v-row align="center" no-gutters>
                 <v-col cols="12" sm="8">
                   <div class="text-subtitle-1 font-weight-medium">自适应光标</div>
