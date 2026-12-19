@@ -30,7 +30,7 @@ const routes = [
   {
     path: '/stats',
     component: () => import('./Views/Stats.vue'),
-    meta: { level: 2, title: '统计' },
+    meta: { level: 2, title: '回顾与统计' },
   },
   {
     path: '/board',

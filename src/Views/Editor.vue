@@ -208,6 +208,7 @@ import { isDeveloperMode } from '../utils/developerMode';
 import { screenToContent } from '../utils/canvasCoords';
 import {
   fileOperations,
+  noteFileContextOf,
   noteFileLocationOf,
   type NoteFileLocation,
   type NoteMetaView,
@@ -237,7 +238,9 @@ import {
   type EditorTab,
 } from '../utils/editorTabs';
 import { registerEditorFlush } from '../utils/editorFlush';
-import { recordRecentNote } from '../utils/homeActivity';
+import { recordRecentNote, removeRecentNote } from '../utils/homeActivity';
+import { clearPendingBlankNote, isPendingBlankNote } from '../utils/blankNote';
+import { showAppNotice } from '../utils/appNotice';
 import { loadWorkspaceState, workspaceDirectories } from '../utils/workspaceStore';
 import { isEditorAutoSaveEnabled, loadEditorAutoSavePreference } from '../utils/editorAutoSave';
 
@@ -505,6 +508,21 @@ const cancelAutoSave = (): void => {
   autoSaveTimer = undefined;
 };
 
+async function discardPendingBlankNote(location: NoteFileLocation): Promise<boolean> {
+  if (!isPendingBlankNote(location)) return false;
+  clearPendingBlankNote(location);
+  try {
+    await fileOperations.deleteNote(location);
+    invalidateNoteSetEntries();
+    removeRecentNote(noteFileContextOf(location));
+    showAppNotice('空白笔记没有写入内容，未保存文件');
+    return true;
+  } catch (error) {
+    if (isTauri()) void logError(`删除空白笔记失败：${getErrorMessage(error)}`);
+    return false;
+  }
+}
+
 const persistContent = (recordActivity: boolean): Promise<boolean> => {
   saveChain = saveChain.then(async () => {
     if (!isLoaded) return true;
@@ -522,6 +540,7 @@ const persistContent = (recordActivity: boolean): Promise<boolean> => {
     saveError.value = '';
     try {
       await fileOperations.setNoteBody(location, content, { recordActivity });
+      clearPendingBlankNote(location);
       setTabSnapshot(key, { body: content, savedBody: content });
       setEditorTabUnsaved(key, false);
       if (key === tabKey) {
@@ -598,7 +617,10 @@ const save = async (): Promise<boolean> => {
   cancelAutoSave();
   saveFailed.value = false;
   const ok = await persistContent(true);
-  if (ok && isLoaded) saved.value = true;
+  if (ok && isLoaded) {
+    clearPendingBlankNote(noteLocation);
+    saved.value = true;
+  }
   return ok;
 };
 
@@ -624,7 +646,10 @@ const confirmNavigation = async (): Promise<boolean> => {
   }
   cancelAutoSave();
   if (!isLoaded || !isDirty()) {
-    if (isLoaded) setEditorTabUnsaved(tabKey, false);
+    if (isLoaded) {
+      setEditorTabUnsaved(tabKey, false);
+      await discardPendingBlankNote(noteLocation);
+    }
     return true;
   }
   if (canAutoSave.value && (await persistContent(false))) return true;
@@ -653,7 +678,10 @@ onBeforeRouteLeave(confirmNavigation);
 
 const unregisterFlush = registerEditorFlush(async () => {
   cancelAutoSave();
-  if (!isLoaded || !isDirty()) return true;
+  if (!isLoaded || !isDirty()) {
+    if (isLoaded) await discardPendingBlankNote(noteLocation);
+    return true;
+  }
   if (canAutoSave.value) return persistContent(false);
   promptMode.value = 'leave';
   closePromptTab.value = null;
@@ -742,6 +770,7 @@ const submitSaveAs = async (payload: SaveAsPayload): Promise<void> => {
       fileName: payload.fileName,
       meta: payload.meta,
     });
+    clearPendingBlankNote(noteLocation);
     invalidateNoteSetEntries();
     const nextDir = payload.workspace.kind === 'custom' ? payload.workspace.dir : undefined;
     const nextRef = { fileName: created, ...(nextDir ? { dir: nextDir } : {}) };
@@ -801,6 +830,7 @@ const openDetail = async (): Promise<void> => {
 };
 
 const onDetailSaved = (payload: { note: NoteDetailTarget }): void => {
+  clearPendingBlankNote(noteLocation);
   noteMeta.value = {
     title: payload.note.name,
     description: payload.note.description,
@@ -954,6 +984,7 @@ const saveInactiveTab = (tab: EditorTab): Promise<boolean> => {
   saveChain = saveChain.then(async () => {
     try {
       await fileOperations.setNoteBody(location, content, { recordActivity: true });
+      clearPendingBlankNote(location);
       setTabSnapshot(tab.key, { body: content, savedBody: content });
       setEditorTabUnsaved(tab.key, false);
       return true;
@@ -967,6 +998,7 @@ const saveInactiveTab = (tab: EditorTab): Promise<boolean> => {
 };
 
 const finishCloseTab = async (tab: EditorTab): Promise<void> => {
+  await discardPendingBlankNote(noteFileLocationOf(tab));
   if (tab.key !== tabKey) {
     removeEditorTab(tab.key);
     return;
@@ -1118,6 +1150,13 @@ onUnmounted(() => {
   cancelAutoSave();
   unregisterFlush();
   void reportOpenNote(null);
+  if (isLoaded) {
+    const key = tabKey;
+    const location = noteLocation;
+    void discardPendingBlankNote(location).then((deleted) => {
+      if (deleted) removeEditorTab(key);
+    });
+  }
   for (const eventName of AUTO_SAVE_EVENTS) {
     window.removeEventListener(eventName, handleAutoSaveEvent, true);
   }

@@ -86,6 +86,14 @@ export function loadRecentNotes(): RecentNote[] {
   return readStorage(RECENT_NOTES_KEY, isRecentNotes, []);
 }
 
+export function removeRecentNote(note: NoteFileContext): void {
+  const recent = readStorage(RECENT_NOTES_KEY, isRecentNotes, []);
+  writeStorage(
+    RECENT_NOTES_KEY,
+    recent.filter((item) => recentNoteKey(item) !== recentNoteKey(note)),
+  );
+}
+
 export function clearHomeRecords(): void {
   localStorage.removeItem(ACTIVITY_KEY);
   localStorage.removeItem(RECENT_NOTES_KEY);

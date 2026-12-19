@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, Teleport } from 'vue';
 import { useRouter } from 'vue-router';
 import { isTauri } from '@tauri-apps/api/core';
 import { open as openNativeDialog } from '@tauri-apps/plugin-dialog';
@@ -144,20 +144,18 @@ onMounted(() => {
     <v-snackbar v-if="errorMessage" color="error" timeout="4000" location="bottom">
       {{ errorMessage }}
     </v-snackbar>
+    <teleport to="#toolbar-actions">
+      <v-btn
+        v-if="isTauri()"
+        :prepend-icon="mdiFolderPlus"
+        color="primary"
+        variant="tonal"
+        @click="addWorkspace"
+      >
+        添加工作区
+      </v-btn>
+    </teleport>
     <v-container fluid class="workspaces-container pa-4 pa-md-6">
-      <div class="d-flex align-center justify-space-between mb-4">
-        <h1 class="text-h5 font-weight-bold">工作区</h1>
-        <v-btn
-          v-if="isTauri()"
-          :prepend-icon="mdiFolderPlus"
-          color="primary"
-          variant="tonal"
-          @click="addWorkspace"
-        >
-          添加工作区
-        </v-btn>
-      </div>
-
       <div v-if="isLoading" class="workspaces-grid">
         <v-skeleton-loader v-for="index in 3" :key="index" type="card" />
       </div>

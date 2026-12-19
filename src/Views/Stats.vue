@@ -502,8 +502,6 @@ onBeforeUnmount(() => {
       {{ errorMessage }}
     </v-snackbar>
     <v-container fluid class="stats-container pa-4 pa-md-6">
-      <h1 class="text-h5 font-weight-bold mb-4">回顾与统计</h1>
-
       <v-row density="compact" class="mb-2">
         <v-col v-for="stat in stats" :key="stat.label" cols="6" sm="3">
           <v-card variant="flat" border rounded="lg">
@@ -579,11 +577,45 @@ onBeforeUnmount(() => {
                   :rounded="4"
                   empty-color="rgba(var(--v-theme-on-surface), 0.07)"
                   style="max-width: 100%"
+                  hover
                   role="img"
                   aria-label="近 3 个月文件活动热力图"
                 >
                   <template #row-header="{ row }">
                     {{ HEATMAP_ROW_LABELS[row] ?? '' }}
+                  </template>
+                  <template #cell="{ item }">
+                    <v-menu
+                      :close-delay="0"
+                      :open-delay="400"
+                      activator="parent"
+                      location="bottom"
+                      open-on-hover
+                    >
+                      <v-card min-width="220" rounded="lg">
+                        <v-card-text>
+                          <div class="text-body-1 mb-3">
+                            {{ item.raw.date.toLocaleDateString('zh-CN') }}
+                          </div>
+                          <div class="text-caption text-medium-emphasis">文件操作</div>
+                          <div class="d-flex align-center ga-2 mt-1">
+                            <div
+                              :style="{
+                                background: item.color,
+                                width: '14px',
+                                height: '14px',
+                                borderRadius: '2px',
+                              }"
+                            />
+                            <span class="text-h6">{{ item.value ?? 0 }}</span>
+                          </div>
+                          <div class="text-caption text-medium-emphasis mt-2">
+                            新建 {{ item.raw.created }} · 修改 {{ item.raw.modified }} · 删除
+                            {{ item.raw.deleted }}
+                          </div>
+                        </v-card-text>
+                      </v-card>
+                    </v-menu>
                   </template>
                 </v-heatmap>
               </div>

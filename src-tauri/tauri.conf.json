@@ -16,8 +16,8 @@
         "title": "Mindrizzle",
         "width": 800,
         "height": 600,
-        "minHeight": 340,
-        "minWidth": 340,
+        "minHeight": 400,
+        "minWidth": 400,
         "visible": true,
         "resizable": true,
         "decorations": false

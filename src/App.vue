@@ -96,6 +96,7 @@ import { activeEasterEggEffect, attachSecretKeyboard, playEasterEgg } from './ut
 import { isDeveloperMode } from './utils/developerMode';
 import { activeTabKey, editorTabs } from './utils/editorTabs';
 import { flushActiveEditor } from './utils/editorFlush';
+import { appNoticeMessage } from './utils/appNotice';
 import { Z_LAYER } from './Controls/Canvas/Core/zIndex';
 const transitionClassMap = {
   VSlideXTransition: 'slide-x-transition',
@@ -564,6 +565,9 @@ function navigateFromMenu(path: string) {
     <QuickOpenPalette />
     <UpdateDialog />
     <FirstRunSetupDialog />
+    <v-snackbar :model-value="Boolean(appNoticeMessage)" location="bottom" timeout="-1">
+      {{ appNoticeMessage }}
+    </v-snackbar>
     <v-dialog style="z-index: 4000" v-model="isCloseDialogOpen" max-width="420" persistent>
       <v-card>
         <v-card-title>要如何关闭 Mindrizzle？</v-card-title>
