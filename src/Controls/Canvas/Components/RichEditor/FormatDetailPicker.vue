@@ -1,32 +1,26 @@
 <template>
-  <Teleport to=".canvas-container" defer>
-    <div
-      v-if="visible && !suppressed"
-      class="format-detail-picker"
-      :class="{ 'is-popup-open': isOverlayVisible }"
-      :style="{ zIndex: zIndex ?? Z_LAYER.formatDetailPicker }"
-      @pointerenter="openHover"
-      @pointerleave="scheduleHoverClose"
-      @pointerdown.stop
-      @mousedown.stop
-      @click.stop
-    >
-      <WheelSwitch
-        :options="options"
-        :model-value="modelValue"
-        :expanded="isExpanded"
-        :instant-close="isGridVisible"
-        @update:model-value="emit('update:modelValue', $event)"
-      />
-      <ModeGrid
-        :options="options"
-        :model-value="modelValue"
-        :expanded="isGridVisible"
-        :instant-close="isExpanded"
-        @update:model-value="emit('update:modelValue', $event)"
-        @pick-custom="openColorPicker"
-      />
-      <v-sheet v-if="isColorPanelOpen" class="format-color-panel" rounded="lg" border>
+  <WheelPicker
+    :options="options"
+    :model-value="modelValue"
+    :visible="visible && !suppressed"
+    :expanded="isExpanded"
+    :grid-disabled="isColorPanelOpen"
+    :z-index="zIndex ?? Z_LAYER.formatDetailPicker"
+    placement="below"
+    :hints="FORMAT_DETAIL_HINTS"
+    @update:model-value="emit('update:modelValue', $event)"
+    @pick-custom="openColorPicker"
+    @update:popup-open="isPickerPopupOpen = $event"
+  >
+    <template #panel>
+      <v-sheet
+        v-if="isColorPanelOpen"
+        class="format-color-panel"
+        elevation="1"
+        color="surface"
+        rounded="lg"
+        border
+      >
         <v-color-input
           v-model="draftColor"
           density="compact"
@@ -39,26 +33,15 @@
           @update:model-value="onColorInput"
         />
       </v-sheet>
-      <v-sheet class="format-detail-anchor" rounded="lg" border>
-        <template v-if="!isExpanded">
-          <OptionGlyph
-            :icon="currentOption?.icon"
-            :color="currentOption?.swatch"
-            :custom="currentOption?.custom"
-          />
-        </template>
-      </v-sheet>
-    </div>
-  </Teleport>
+    </template>
+  </WheelPicker>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
-import { isCanvasGestureLocked } from '../../Core/canvasGestureLock.ts';
-import ModeGrid from '../../Core/ModeGrid.vue';
-import OptionGlyph from '../../Core/OptionGlyph.vue';
-import WheelSwitch from '../../Core/WheelSwitch.vue';
+import WheelPicker from '../../Core/WheelPicker.vue';
+import { isWheelShortcutLocked } from '../../Core/wheelShortcutLock.ts';
 import type { WheelOption } from '../../Core/wheelSwitch.ts';
 import { Z_LAYER } from '../../Core/zIndex.ts';
 
@@ -76,50 +59,25 @@ const emit = defineEmits<{
   (e: 'pick-custom-color', color: string): void;
 }>();
 
+const FORMAT_DETAIL_HINTS = [
+  'Alt + Ctrl + 滚轮：切换当前细节',
+  '悬停或点击：展开全部选项',
+  '按住 Alt 选中文字，松手后应用',
+];
+
 const isAltDown = ref(false);
 const isCtrlDown = ref(false);
-const isAnchorHovered = ref(false);
 const isColorPanelOpen = ref(false);
+const isPickerPopupOpen = ref(false);
 const draftColor = ref('');
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
-// 指针掠过锚点/弹窗边缘时留一点缓冲，避免浮层闪烁式开关
-const HOVER_CLOSE_DELAY = 80;
-let hoverCloseTimer = 0;
-
-const openHover = () => {
-  if (isCanvasGestureLocked()) return;
-  if (hoverCloseTimer) clearTimeout(hoverCloseTimer);
-  hoverCloseTimer = 0;
-  isAnchorHovered.value = true;
-};
-
-const scheduleHoverClose = () => {
-  if (hoverCloseTimer) clearTimeout(hoverCloseTimer);
-  hoverCloseTimer = window.setTimeout(() => {
-    isAnchorHovered.value = false;
-    hoverCloseTimer = 0;
-  }, HOVER_CLOSE_DELAY);
-};
 
 // Alt+Ctrl 一按下就展开详情轮盘，滚轮只负责切换；主选择器会在 Ctrl 按下时让位
-const isExpanded = computed(() => props.visible && isAltDown.value && isCtrlDown.value);
-const isGridVisible = computed(
-  () =>
-    props.visible &&
-    !props.suppressed &&
-    isAnchorHovered.value &&
-    !isExpanded.value &&
-    !isColorPanelOpen.value,
+const isExpanded = computed(
+  () => props.visible && isAltDown.value && isCtrlDown.value && !isWheelShortcutLocked(),
 );
-const isPopupOpen = computed(
-  () => isExpanded.value || isGridVisible.value || isColorPanelOpen.value,
-);
-// 取色面板打开时锚点不能透明，否则整块选择器像被擦掉
-const isOverlayVisible = computed(() => isExpanded.value || isGridVisible.value);
-watch(isPopupOpen, (value) => emit('update:popup-open', value), {
-  immediate: true,
-});
-const currentOption = computed(() => props.options[props.modelValue] ?? props.options[0]);
+const isPopupOpen = computed(() => isPickerPopupOpen.value || isColorPanelOpen.value);
+watch(isPopupOpen, (value) => emit('update:popup-open', value), { immediate: true });
 
 // 自定义颜色项不直接切换，改为展开取色面板
 const openColorPicker = (index: number) => {
@@ -155,7 +113,7 @@ const onPointerDown = (event: PointerEvent) => {
   isCtrlDown.value = false;
   // 取色器的菜单挂在 overlay 容器里，点它内部时面板必须继续展开
   const target = event.target instanceof Element ? event.target : null;
-  if (!target?.closest('.format-color-panel, .format-detail-anchor, .v-overlay-container')) {
+  if (!target?.closest('.format-color-panel, .wheel-picker-anchor, .v-overlay-container')) {
     isColorPanelOpen.value = false;
   }
 };
@@ -174,8 +132,6 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  if (hoverCloseTimer) clearTimeout(hoverCloseTimer);
-  hoverCloseTimer = 0;
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('blur', onWindowBlur);
@@ -184,31 +140,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 挂在主格式选择器正下方、同一列；弹窗层级高于主选择器 */
-.format-detail-picker {
-  position: absolute;
-  /* 主锚点 36px 高、居中于 50%，再留 8px 间距 */
-  top: calc(50% + 26px);
-  right: 12px;
-  width: 36px;
-  height: 36px;
-  pointer-events: auto;
-}
-
-.format-detail-anchor {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  box-shadow: none;
-  /* 延迟恢复底色和描边，避免锚点盖住收缩中的弹窗边缘 */
-  transition:
-    background-color 0s linear 0.18s,
-    border-color 0s linear 0.18s;
-}
-
 /* 面板只能向画布内侧展开：右侧仅剩 12px，向外会被 .canvas-container 裁掉 */
 .format-color-panel {
   position: absolute;
@@ -219,12 +150,5 @@ onUnmounted(() => {
   padding: 8px;
   box-sizing: border-box;
   transform: translateY(-50%);
-}
-
-/* 弹窗自带底色与描边，锚点此时透明，避免盖住弹窗右边框 */
-.format-detail-picker.is-popup-open .format-detail-anchor {
-  background: transparent;
-  border-color: transparent;
-  transition: none;
 }
 </style>

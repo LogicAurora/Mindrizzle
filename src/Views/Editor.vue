@@ -419,9 +419,9 @@ const AUTOSAVE_DELAY = 1200;
 const AUTO_SAVE_EVENTS = ['input', 'change', 'keyup', 'pointerup', 'compositionend'] as const;
 const SAVE_STATUS_LABELS: Record<SaveStatus, string> = {
   idle: '',
-  saving: '保存中',
-  saved: '已保存',
-  error: '保存失败',
+  saving: '#',
+  saved: '+',
+  error: '!',
 };
 
 const canAutoSave = computed(() => Boolean(noteRef.draft) || isEditorAutoSaveEnabled.value);
@@ -434,7 +434,7 @@ const saveStatusLabel = computed(() => {
     hasPendingChanges.value &&
     saveStatus.value !== 'saving' &&
     saveStatus.value !== 'error';
-  return isUnsaved ? '未保存' : SAVE_STATUS_LABELS[saveStatus.value];
+  return isUnsaved ? '*' : SAVE_STATUS_LABELS[saveStatus.value];
 });
 type PromptMode = 'leave' | 'close';
 type ClosePromptChoice = 'cancel' | 'discard' | 'save';

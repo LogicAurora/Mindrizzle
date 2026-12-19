@@ -3307,8 +3307,7 @@ const startMultiTouchPan = () => {
 const onCanvasTouchPointerDown = (event: PointerEvent) => {
   if (event.pointerType !== 'touch') return;
   const target = event.target instanceof HTMLElement ? event.target : null;
-  if (!target || target.closest('.add-block-picker, .format-mode-picker, .format-detail-picker'))
-    return;
+  if (!target || target.closest('.wheel-picker')) return;
   if (target.closest('.canvas-container') !== canvasContainerRef.value) return;
   if (
     isAnnotationMode.value ||

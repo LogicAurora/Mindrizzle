@@ -1,6 +1,7 @@
 <template>
   <Teleport to=".canvas-container" defer>
     <v-sheet
+      elevation="1"
       class="canvas-toolbar"
       :style="{ zIndex: Z_LAYER.formatModePicker }"
       border

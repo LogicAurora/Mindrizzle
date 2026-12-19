@@ -9,7 +9,7 @@
         @mousedown.stop
         @click.stop
       >
-        <v-sheet class="text-selection-menu" rounded="lg" border>
+        <v-sheet elevation="1" class="text-selection-menu" rounded="lg" border>
           <div class="toolbar-ribbon-main">
             <div class="toolbar-section paragraph-section">
               <v-select

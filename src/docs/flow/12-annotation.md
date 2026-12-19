@@ -1,4 +1,4 @@
-<!-- 最后验证: 2026-12-14 -->
+<!-- 最后验证: 2026-12-19 -->
 
 # 12 批注模式
 
@@ -84,12 +84,12 @@ flowchart TD
 - 加载：`normalizeAnnotations` 校验形状枚举、锚点/弯曲枚举、点坐标有限性、颜色十六进制与字号/宽度范围，并校正压感、笔触粗细、透明度与文本旋转。
 - 删块（`deleteSelected` / 拖出成组件）与 `origin` 重定位都会同步维护批注，避免悬空箭头与坐标漂移；文本框随 `origin` 平移。
 
-## 图 12.3 工具条槽位与 WheelSwitch
+## 图 12.3 工具条槽位与 WheelPicker
 
 ```mermaid
 flowchart TD
   subgraph 右侧中部槽位
-    W["AddBlockPicker（WheelSwitch 锚点）"]
+    W["AddBlockPicker（WheelPicker 锚点）"]
     TT["TableToolbar（选中表格块）"]
     AT["AnnotationToolbar（批注模式）"]
   end
@@ -106,7 +106,7 @@ flowchart TD
 
 - `AnnotationToolbar` 仍复用 `SideToolbar` 贴在右侧中部；参数卡片独立 Teleport 到 `.canvas-container` 并固定在顶部居中，不再挤在工具条左侧。
 - 槽位互斥由宿主控制：批注模式隐藏 `AddBlockPicker`，选中表格块时隐藏添加块锚点，退出后自动回位。
-- WheelSwitch 的滚轮展开监听挂在 window 捕获阶段，只认 `.canvas-container` 内的 wheel；工具条与参数卡片都在 `Z_LAYER.formatModePicker`（1010，高于捕捉层 1007）且吞掉指针事件，所以滚轮与点击都不会穿透到画布或 WheelSwitch。
+- WheelPicker 的滚轮展开监听挂在 window 捕获阶段，只认 `.canvas-container` 内的 wheel；工具条与参数卡片都在 `Z_LAYER.formatModePicker`（1010，高于捕捉层 1007）且吞掉指针事件，所以滚轮与点击都不会穿透到画布或 WheelPicker。
 
 ## 维护提示
 

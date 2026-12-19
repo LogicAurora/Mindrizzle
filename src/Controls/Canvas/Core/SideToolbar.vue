@@ -1,6 +1,7 @@
 <template>
   <Teleport to=".canvas-container" defer>
     <v-sheet
+      elevation="1"
       v-if="visible"
       class="side-toolbar"
       border
@@ -22,7 +23,7 @@ defineProps<{ visible: boolean }>();
 </script>
 
 <style scoped>
-/* 画布右侧中部是 AddBlockPicker（WheelSwitch 锚点）的槽位，浮层工具条在同一位置接管这一列 */
+/* 画布右侧中部是 AddBlockPicker（WheelPicker 锚点）的槽位，浮层工具条在同一位置接管这一列 */
 .side-toolbar {
   position: absolute;
   top: 50%;
